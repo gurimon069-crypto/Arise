@@ -59,7 +59,7 @@ fun StatusWindow(
     val dailyQuests = remember(state.quests) {
         state.quests.filter { it.category == QuestCategory.DAILY || it.isUrgentDaily }
     }
-    val cardGap = if (hud.compactMode) 10.dp else 14.dp
+    val cardGap = if (hud.compactMode) 12.dp else 16.dp
 
     LazyColumn(
         modifier = Modifier
@@ -74,17 +74,20 @@ fun StatusWindow(
             SystemWindowBlueprint(
                 title = "STATUS",
                 theme = hud.themePreset,
+                alertSymbol = "!",
                 headerTrailing = {
                     val amberPal = SystemThemeTokens.paletteFor(CardThemePreset.AMBER)
                     Box(
                         modifier = Modifier
+                            .height(28.dp)
                             .background(amberPal.deep.copy(alpha = 0.6f))
                             .border(1.dp, amberPal.bright.copy(alpha = 0.9f))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
                             ) { onOpenModal(ActiveModal.MultiplierBreakdown) }
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         GlowingText(
                             text = "x${String.format(Locale.US, "%.2f", mult)}",
@@ -110,7 +113,7 @@ fun StatusWindow(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "TITLE // ${rank.displayName}",
+                            text = SystemThemeTokens.animeAnnotatedText("Player // ${rank.displayName}", hud.textGlow),
                             style = SystemThemeTokens.bodyStyle(
                                 color = SystemThemeTokens.GoldBright,
                                 fontSize = 10.sp,
@@ -152,7 +155,10 @@ fun StatusWindow(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "STREAK: ${state.streakDays}D  •  FREEZE: ${state.streakFreezes}",
+                                text = SystemThemeTokens.animeAnnotatedText(
+                                    "STREAK: ${state.streakDays}D • Freeze: ${state.streakFreezes}",
+                                    hud.textGlow
+                                ),
                                 style = SystemThemeTokens.bodyStyle(fontSize = 10.sp, tabularNums = true)
                             )
                             Text(
@@ -165,7 +171,7 @@ fun StatusWindow(
 
                 Spacer(Modifier.height(12.dp))
 
-                // 6-STAT PREVIEW GRID (2 columns × 3 rows)
+                // 6-STAT PREVIEW GRID
                 val chunks = state.attributes.chunked(2)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     chunks.forEach { rowItems ->
@@ -177,7 +183,7 @@ fun StatusWindow(
                                 SubPanel(
                                     modifier = Modifier.weight(1f),
                                     theme = hud.themePreset,
-                                    borderAlpha = 0.35f,
+                                    borderAlpha = 0.38f,
                                     onClick = { onOpenModal(ActiveModal.StatDetail(stat.type)) }
                                 ) {
                                     Row(
@@ -186,7 +192,7 @@ fun StatusWindow(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "[ ${stat.type.tag} ]",
+                                            text = "${stat.type.glyph} ${stat.type.tag}",
                                             style = SystemThemeTokens.bodyStyle(
                                                 color = SystemThemeTokens.paletteFor(hud.themePreset).bright,
                                                 fontSize = 10.sp,
@@ -197,7 +203,12 @@ fun StatusWindow(
                                         GlowingText(
                                             text = "${stat.level} ${stat.trendGlyph}",
                                             theme = hud.themePreset,
-                                            color = if (stat.weeklyDelta >= 0) SystemThemeTokens.IceWhite else Color(0xFFFF4769),
+                                            color = if (stat.weeklyDelta > 0) SystemThemeTokens.BuffGreen
+                                            else if (stat.weeklyDelta < 0) SystemThemeTokens.PenaltyRed
+                                            else SystemThemeTokens.IceWhite,
+                                            glowColor = if (stat.weeklyDelta > 0) SystemThemeTokens.BuffGreen
+                                            else if (stat.weeklyDelta < 0) SystemThemeTokens.PenaltyRed
+                                            else SystemThemeTokens.paletteFor(hud.themePreset).bright,
                                             fontSize = 12.sp,
                                             tabularNums = true
                                         )
@@ -244,7 +255,7 @@ fun StatusWindow(
             }
         }
 
-        // CRIMSON WARNING BANNER (when urgent daily objectives remain unfinished)
+        // ANIME NOTIFICATION / WARNING BANNER (Crimson red penalty keyword highlight!)
         if (urgentUnfinished.isNotEmpty()) {
             item {
                 SystemWindowBlueprint(
@@ -252,16 +263,24 @@ fun StatusWindow(
                     theme = CardThemePreset.CRIMSON,
                     alertSymbol = "!"
                 ) {
-                    GlowingText(
-                        text = "${urgentUnfinished.size} URGENT DAILY OBJECTIVE(S) REMAIN BEFORE MIDNIGHT RESET",
-                        theme = CardThemePreset.CRIMSON,
-                        fontSize = 11.sp,
-                        letterSpacing = 0.8.sp
-                    )
-                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Missing urgent quests consumes 1 Streak Freeze (${state.streakFreezes} left) or resets your active streak.",
-                        style = SystemThemeTokens.bodyStyle(color = Color(0xFFFFB3C1), fontSize = 11.sp)
+                        text = SystemThemeTokens.animeAnnotatedText(
+                            "${urgentUnfinished.size} urgent daily objective(s) remain before midnight reset.",
+                            hud.textGlow
+                        ),
+                        style = SystemThemeTokens.bodyStyle(
+                            color = SystemThemeTokens.IceWhite,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        text = SystemThemeTokens.animeAnnotatedText(
+                            "Failure to comply with the System may result in a penalty. Missing quests consumes 1 Streak Freeze (${state.streakFreezes} ready).",
+                            hud.textGlow
+                        ),
+                        style = SystemThemeTokens.bodyStyle(color = Color(0xFFDDE7F5), fontSize = 11.sp)
                     )
                 }
             }
@@ -276,7 +295,7 @@ fun StatusWindow(
             ) {
                 if (dailyQuests.isEmpty()) {
                     Text(
-                        text = "No daily quests registered.",
+                        text = SystemThemeTokens.animeAnnotatedText("All daily objectives completed. System status: active.", hud.textGlow),
                         style = SystemThemeTokens.bodyStyle()
                     )
                 } else {
@@ -295,13 +314,16 @@ fun StatusWindow(
                                         GlowingText(
                                             text = q.title,
                                             theme = CardThemePreset.AMBER,
-                                            color = if (q.isCompleted) SystemThemeTokens.SlateLabel else SystemThemeTokens.IceWhite,
+                                            color = if (q.isCompleted) SystemThemeTokens.BuffGreen else SystemThemeTokens.IceWhite,
                                             fontSize = 12.sp,
                                             letterSpacing = 0.5.sp
                                         )
                                         Spacer(Modifier.height(2.dp))
                                         Text(
-                                            text = "[${q.currentCount} / ${q.targetCount}]  •  +${q.xpReward} XP [${q.attribute.tag}]",
+                                            text = SystemThemeTokens.animeAnnotatedText(
+                                                "[${q.currentCount} / ${q.targetCount}] • +${q.xpReward} XP [${q.attribute.tag}]",
+                                                hud.textGlow
+                                            ),
                                             style = SystemThemeTokens.bodyStyle(fontSize = 10.sp, tabularNums = true)
                                         )
                                     }

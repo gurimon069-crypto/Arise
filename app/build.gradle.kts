@@ -8,12 +8,16 @@ android {
     namespace = "com.system.arise"
     compileSdk = 34
 
+    // Auto-increment versionCode on every GitHub Actions run so Android always allows in-place updates
+    val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+    val computedVersionCode = (ciRunNumber + 1).coerceAtLeast(2)
+
     defaultConfig {
         applicationId = "com.system.arise"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = computedVersionCode
+        versionName = "2.0.$ciRunNumber"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -26,7 +30,17 @@ android {
         !System.getenv("KEY_ALIAS").isNullOrBlank() &&
         !System.getenv("KEY_PASSWORD").isNullOrBlank()
 
+    val stableDebugKeystore = file("debug-ci.keystore")
+
     signingConfigs {
+        if (stableDebugKeystore.exists()) {
+            create("stableDebug") {
+                storeFile = stableDebugKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = file(keystorePath!!)
@@ -46,11 +60,16 @@ android {
             )
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
+            } else if (stableDebugKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("stableDebug")
             }
         }
         debug {
             applicationIdSuffix = ".debug"
             isDebuggable = true
+            if (stableDebugKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("stableDebug")
+            }
         }
     }
 

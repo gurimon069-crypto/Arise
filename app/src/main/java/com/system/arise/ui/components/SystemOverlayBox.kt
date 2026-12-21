@@ -41,9 +41,10 @@ import com.system.arise.ui.theme.SystemThemeTokens
 import kotlinx.coroutines.launch
 
 /**
- * Unified in-window modal scrim host with exit-latch animation:
- * Open:  horizontal blade scaleX 0→1 -> vertical split scaleY 0→1 -> scanline sweep.
- * Close: content dims -> vertical collapse scaleY 1→0 -> blade slice scaleX 1→0 -> unmount.
+ * Remastered anime SystemOverlayBox with:
+ * - Blazing horizontal plasma slit flash on open (scaleX 0->1) & close (scaleX 1->0)
+ * - Crisp vertical hologram unfold (scaleY 0->1) + glowing scanline sweep
+ * - Exit-latch retention so close animation ALWAYS finishes before unmount
  */
 @Composable
 fun <T> SystemOverlayBox(
@@ -62,18 +63,19 @@ fun <T> SystemOverlayBox(
     var isClosing by remember { mutableStateOf(false) }
 
     val scaleX = remember { Animatable(0f) }
-    val scaleY = remember { Animatable(0.02f) }
+    val scaleY = remember { Animatable(0.015f) }
     val scrimAlpha = remember { Animatable(0f) }
     val contentAlpha = remember { Animatable(0f) }
     val scanline = remember { Animatable(0f) }
+    val bladeFlash = remember { Animatable(0f) }
 
     fun triggerClose() {
         if (isClosing || retainedItem == null) return
         isClosing = true
         scope.launch {
             val d1 = SystemMotion.scaledDuration(90, hud.animSpeed)
-            val d2 = SystemMotion.scaledDuration(120, hud.animSpeed)
-            val d3 = SystemMotion.scaledDuration(110, hud.animSpeed)
+            val d2 = SystemMotion.scaledDuration(130, hud.animSpeed)
+            val d3 = SystemMotion.scaledDuration(130, hud.animSpeed)
             if (d1 == 0) {
                 retainedItem = null
                 isClosing = false
@@ -81,9 +83,11 @@ fun <T> SystemOverlayBox(
                 return@launch
             }
             contentAlpha.animateTo(0f, tween(d1, easing = SystemMotion.SnapEase))
-            scaleY.animateTo(0.018f, tween(d2, easing = SystemMotion.SnapEase))
+            launch { bladeFlash.animateTo(1f, tween(d2)) }
+            scaleY.animateTo(0.012f, tween(d2, easing = SystemMotion.SnapEase))
             launch { scrimAlpha.animateTo(0f, tween(d3)) }
             scaleX.animateTo(0f, tween(d3, easing = SystemMotion.SnapEase))
+            bladeFlash.snapTo(0f)
             retainedItem = null
             isClosing = false
             onDismiss()
@@ -94,22 +98,25 @@ fun <T> SystemOverlayBox(
         if (activeItem != null) {
             retainedItem = activeItem
             isClosing = false
-            val openX = SystemMotion.scaledDuration(150, hud.animSpeed)
-            val openY = SystemMotion.scaledDuration(210, hud.animSpeed)
-            val openSweep = SystemMotion.scaledDuration(240, hud.animSpeed)
+            val openX = SystemMotion.scaledDuration(160, hud.animSpeed)
+            val openY = SystemMotion.scaledDuration(220, hud.animSpeed)
+            val openSweep = SystemMotion.scaledDuration(260, hud.animSpeed)
             if (openX == 0) {
                 scrimAlpha.snapTo(1f)
                 scaleX.snapTo(1f)
                 scaleY.snapTo(1f)
                 contentAlpha.snapTo(1f)
                 scanline.snapTo(1f)
+                bladeFlash.snapTo(0f)
             } else {
                 scaleX.snapTo(0f)
-                scaleY.snapTo(0.018f)
+                scaleY.snapTo(0.012f)
                 contentAlpha.snapTo(0f)
                 scanline.snapTo(0f)
+                bladeFlash.snapTo(1f)
                 launch { scrimAlpha.animateTo(1f, tween(openX)) }
                 scaleX.animateTo(1f, tween(openX, easing = SystemMotion.SnapEase))
+                launch { bladeFlash.animateTo(0f, tween(openY)) }
                 scaleY.animateTo(1f, tween(openY, easing = SystemMotion.SnapEase))
                 launch { contentAlpha.animateTo(1f, tween(openSweep / 2, easing = SystemMotion.SnapEase)) }
                 scanline.animateTo(1f, tween(openSweep, easing = SystemMotion.SnapEase))
@@ -131,7 +138,7 @@ fun <T> SystemOverlayBox(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF010308).copy(alpha = 0.78f * scrimAlpha.value))
+            .background(Color(0xFF010308).copy(alpha = 0.80f * scrimAlpha.value))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -141,6 +148,21 @@ fun <T> SystemOverlayBox(
             .padding(horizontal = 16.dp, vertical = 28.dp),
         contentAlignment = Alignment.Center
     ) {
+        // Horizontal blazing plasma blade flash during open/close slit phase
+        if (bladeFlash.value > 0.02f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(scaleX.value.coerceIn(0f, 1f))
+                    .height(6.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, palette.bright, Color.White, palette.bright, Color.Transparent)
+                        )
+                    )
+                    .graphicsLayer { alpha = bladeFlash.value }
+            )
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -150,18 +172,18 @@ fun <T> SystemOverlayBox(
                 }
                 .drawWithContent {
                     drawContent()
-                    // Single crisp horizontal scanline sweep on open
+                    // Crisp horizontal holographic scanline sweep on open
                     val s = scanline.value
                     if (s > 0.01f && s < 0.99f) {
                         val y = size.height * s
                         drawRect(
                             brush = Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, palette.ice.copy(alpha = 0.45f), Color.Transparent),
-                                startY = y - 18f,
-                                endY = y + 18f
+                                colors = listOf(Color.Transparent, palette.bright.copy(alpha = 0.35f), Color.White.copy(alpha = 0.7f), palette.bright.copy(alpha = 0.35f), Color.Transparent),
+                                startY = y - 22f,
+                                endY = y + 22f
                             ),
-                            topLeft = Offset(0f, y - 18f),
-                            size = Size(size.width, 36f)
+                            topLeft = Offset(0f, y - 22f),
+                            size = Size(size.width, 44f)
                         )
                     }
                 }

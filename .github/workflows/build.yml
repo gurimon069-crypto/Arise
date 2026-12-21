@@ -55,7 +55,7 @@ jobs:
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SystemArise-debug-apk
+          name: SystemArise-v2-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
@@ -63,6 +63,6 @@ jobs:
         if: env.KEYSTORE_PATH != ''
         uses: actions/upload-artifact@v4
         with:
-          name: SystemArise-release-apk
+          name: SystemArise-v2-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: ignore

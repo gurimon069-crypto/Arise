@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -519,15 +521,32 @@ private fun AttributeRadarCanvas(
             drawPath(currPath, color = pal.mid.copy(alpha = 0.28f))
             drawPath(currPath, color = pal.bright, style = Stroke(width = 2.dp.toPx()))
 
-            // Vertices
+            // Vertices + glowing attribute labels outside each corner
             attributes.forEachIndexed { idx, stat ->
                 val p = pointAt(idx, (stat.xp / maxVal).coerceIn(0.12f, 1f))
                 val isSel = selectedType == stat.type
                 drawCircle(
                     color = if (isSel) SystemThemeTokens.GoldCore else pal.ice,
-                    radius = if (isSel) 5.dp.toPx() else 3.2.dp.toPx(),
+                    radius = if (isSel) 5.5.dp.toPx() else 3.4.dp.toPx(),
                     center = p
                 )
+                val labelPos = pointAt(idx, 1.19f)
+                drawIntoCanvas { canvas ->
+                    val paint = android.graphics.Paint().apply {
+                        isAntiAlias = true
+                        textAlign = android.graphics.Paint.Align.CENTER
+                        textSize = 10.sp.toPx()
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        color = if (isSel) android.graphics.Color.parseColor("#FFE57F")
+                        else android.graphics.Color.parseColor("#B8E4FF")
+                    }
+                    canvas.nativeCanvas.drawText(
+                        stat.type.tag,
+                        labelPos.x,
+                        labelPos.y + 4.dp.toPx(),
+                        paint
+                    )
+                }
             }
         }
     }
