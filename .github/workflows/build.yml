@@ -22,12 +22,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK platform & build-tools
+      - name: Accept Android SDK licenses & ensure platform 34
         run: |
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          SDK_BIN="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK_BIN" --licenses || true
+          "$SDK_BIN" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
