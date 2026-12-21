@@ -36,6 +36,7 @@ import com.system.arise.ui.components.SysButton
 import com.system.arise.ui.components.SysSlider
 import com.system.arise.ui.components.SystemToggleRow
 import com.system.arise.ui.components.SystemWindowBlueprint
+import com.system.arise.ui.theme.SystemIcons
 import com.system.arise.ui.theme.SystemThemeTokens
 
 private data class GuideSection(val title: String, val body: String)
@@ -195,7 +196,7 @@ fun SystemGuideWindow(
         // BACKUP & RESET
         item {
             SystemWindowBlueprint(
-                title = "DATA & BACKUP",
+                title = "DATA & RESET",
                 theme = CardThemePreset.AMBER,
                 alertSymbol = "◆"
             ) {
@@ -204,13 +205,13 @@ fun SystemGuideWindow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     SysButton(
-                        text = "JSON BACKUP",
+                        text = "${SystemIcons.BACKUP} BACKUP",
                         theme = CardThemePreset.AMBER,
                         modifier = Modifier.weight(1f),
                         onClick = { onOpenModal(ActiveModal.BackupIo) }
                     )
                     SysButton(
-                        text = "RESET SYSTEM",
+                        text = "${SystemIcons.RESET} RESET DATA",
                         theme = CardThemePreset.CRIMSON,
                         modifier = Modifier.weight(1f),
                         onClick = { onOpenModal(ActiveModal.ResetConfirm) }

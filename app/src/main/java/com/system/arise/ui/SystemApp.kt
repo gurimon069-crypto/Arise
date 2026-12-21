@@ -181,7 +181,7 @@ fun SystemApp(vm: SystemViewModel = viewModel()) {
                 onUnlockSkillNode = vm::unlockSkillNode,
                 onExportJson = vm::exportBackupJson,
                 onImportJson = vm::importBackupJson,
-                onConfirmReset = vm::resetAllData,
+                onConfirmReset = vm::resetToZero,
                 onConfirmAbandonFocus = vm::abandonTimerConfirmed
             )
         }

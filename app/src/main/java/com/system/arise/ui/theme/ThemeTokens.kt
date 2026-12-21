@@ -105,7 +105,7 @@ object SystemThemeTokens {
         val blur = (glowStrength * 16f).coerceIn(0f, 26f)
         return TextStyle(
             color = color,
-            fontFamily = FontFamily.SansSerif,
+            fontFamily = SystemFonts.Display,
             fontSize = fontSize,
             fontWeight = fontWeight,
             fontStyle = fontStyle,
@@ -204,4 +204,26 @@ val LocalHudSettings = staticCompositionLocalOf { HudSettings() }
 @Composable
 fun ProvideHudSettings(settings: HudSettings, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalHudSettings provides settings, content = content)
+}
+
+
+object SystemFonts {
+    val Display = FontFamily.Monospace
+    val Body = FontFamily.SansSerif
+}
+
+object SystemIcons {
+    const val STATUS = "◈"
+    const val STUDY = "◎"
+    const val LIFE = "✚"
+    const val GROWTH = "◬"
+    const val QUESTS = "▣"
+    const val SYSTEM = "⚙"
+    const val WARNING = "!"
+    const val DAILY = "▸"
+    const val BOSS = "❖"
+    const val TROPHY = "★"
+    const val TREE = "⌘"
+    const val BACKUP = "⇅"
+    const val RESET = "↺"
 }

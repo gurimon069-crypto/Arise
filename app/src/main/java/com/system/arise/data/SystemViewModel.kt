@@ -559,6 +559,45 @@ class SystemViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    fun resetToZero() {
+        val today = RpgEngine.todayKey()
+        val empty = AppState(
+            playerName = "PLAYER",
+            totalXp = 0,
+            spendableXp = 0,
+            streakDays = 0,
+            streakFreezes = 1,
+            lastActiveDate = today,
+            attributes = AttributeType.entries.map { AttributeStat(it, xp = 0, prevWeekXp = 0) },
+            quests = listOf(
+                Quest(
+                    id = "q_daily_study",
+                    title = "Deep Focus Session (25m+)",
+                    description = "Complete one uninterrupted focus block.",
+                    category = QuestCategory.DAILY,
+                    difficulty = QuestDifficulty.C,
+                    attribute = AttributeType.FOC,
+                    xpReward = 120,
+                    isUrgentDaily = true,
+                    createdDate = today
+                )
+            ),
+            subjects = emptyList(),
+            flashcards = emptyList(),
+            habits = emptyList(),
+            dailyLogs = listOf(DailyLogEntry(date = today)),
+            skillNodes = RpgEngine.createStarterState().skillNodes.map {
+                it.copy(unlocked = it.parentIds.isEmpty())
+            },
+            settings = _state.value.settings
+        )
+        val evaluated = empty.copy(achievements = RpgEngine.evaluateAchievements(empty))
+        _state.value = evaluated
+        storage.saveState(evaluated)
+        closeModal()
+        showToast("DATA WIPED — LV.1 E-RANK READY", CardThemePreset.CRIMSON)
+    }
+
     fun resetAllData() {
         val fresh = RpgEngine.createStarterState()
         _state.value = fresh
