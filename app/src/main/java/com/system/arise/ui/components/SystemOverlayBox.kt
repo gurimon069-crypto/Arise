@@ -68,6 +68,7 @@ fun <T> SystemOverlayBox(
     val contentAlpha = remember { Animatable(0f) }
     val scanline = remember { Animatable(0f) }
     val bladeFlash = remember { Animatable(0f) }
+    val glitchShift = remember { Animatable(0f) }
 
     fun triggerClose() {
         if (isClosing || retainedItem == null) return
@@ -84,6 +85,11 @@ fun <T> SystemOverlayBox(
             }
             contentAlpha.animateTo(0f, tween(d1, easing = SystemMotion.SnapEase))
             launch { bladeFlash.animateTo(1f, tween(d2)) }
+            launch {
+                glitchShift.snapTo(-14f)
+                glitchShift.animateTo(8f, tween(40))
+                glitchShift.animateTo(0f, tween(40))
+            }
             scaleY.animateTo(0.012f, tween(d2, easing = SystemMotion.SnapEase))
             launch { scrimAlpha.animateTo(0f, tween(d3)) }
             scaleX.animateTo(0f, tween(d3, easing = SystemMotion.SnapEase))
@@ -117,6 +123,12 @@ fun <T> SystemOverlayBox(
                 launch { scrimAlpha.animateTo(1f, tween(openX)) }
                 scaleX.animateTo(1f, tween(openX, easing = SystemMotion.SnapEase))
                 launch { bladeFlash.animateTo(0f, tween(openY)) }
+                launch {
+                    glitchShift.snapTo(18f)
+                    glitchShift.animateTo(-10f, tween(45))
+                    glitchShift.animateTo(5f, tween(40))
+                    glitchShift.animateTo(0f, tween(45))
+                }
                 scaleY.animateTo(1f, tween(openY, easing = SystemMotion.SnapEase))
                 launch { contentAlpha.animateTo(1f, tween(openSweep / 2, easing = SystemMotion.SnapEase)) }
                 scanline.animateTo(1f, tween(openSweep, easing = SystemMotion.SnapEase))
@@ -169,6 +181,7 @@ fun <T> SystemOverlayBox(
                 .graphicsLayer {
                     this.scaleX = scaleX.value
                     this.scaleY = scaleY.value
+                    this.translationX = glitchShift.value
                 }
                 .drawWithContent {
                     drawContent()

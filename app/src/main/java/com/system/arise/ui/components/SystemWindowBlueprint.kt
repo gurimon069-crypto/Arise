@@ -109,10 +109,10 @@ fun SystemWindowBlueprint(
         }
         val rng = Random(title.hashCode())
         while (true) {
-            val waitMs = ((3800 - hud.glitchLevel.intensity * 1900) + rng.nextInt(1800)).toLong()
+            val waitMs = ((1700 - hud.glitchLevel.intensity * 900) + rng.nextInt(1100)).toLong()
             delay(waitMs)
             glitchActive = true
-            glitchOffset = (rng.nextFloat() * 2f - 1f) * 3.4f * hud.glitchLevel.intensity
+            glitchOffset = (rng.nextFloat() * 2f - 1f) * 6.2f * hud.glitchLevel.intensity
             delay((75 + rng.nextInt(75)).toLong())
             glitchActive = false
             glitchOffset = 0f
@@ -212,7 +212,7 @@ fun SystemWindowBlueprint(
                         size = Size(1.3.dp.toPx(), (sh - 6f).coerceAtLeast(2f))
                     )
 
-                    if (glitchActive && (i == 2 || i == 4)) {
+                    if (glitchActive && (i == 1 || i == 2 || i == 4 || i == 5)) {
                         drawRect(
                             color = SystemThemeTokens.CyanGhost.copy(alpha = 0.52f),
                             topLeft = Offset(-4.dp.toPx() + glitchOffset, sy),
@@ -229,10 +229,9 @@ fun SystemWindowBlueprint(
                 // LAYER 4: THICK CANTILEVERED BEVELED GLOWING PLASMA BARS (Top & Bottom)
                 fun drawPlasmaBar(isTop: Boolean) {
                     val yTop = if (isTop) 0f else h - barH
-                    val bevel = 9.dp.toPx()
+                    val bevel = 10.dp.toPx()
                     val dir = if (isTop) 1f else -1f
 
-                    // Beveled trapezoid plasma wing shape (matches anime 24318.jpg / 24242.jpg!)
                     val barPath = Path().apply {
                         if (isTop) {
                             moveTo(-overhang, yTop)
@@ -248,16 +247,16 @@ fun SystemWindowBlueprint(
                         close()
                     }
 
-                    // Wide soft outward plasma bloom (NO round dots!)
-                    val bloomGlowH = 18.dp.toPx() * bloomScale.coerceAtLeast(0.4f)
-                    val bloomCenterY = if (isTop) yTop + barH * 0.45f else yTop + barH * 0.55f
+                    // Wide soft outward holographic aura bloom (deep cobalt -> transparent)
+                    val bloomGlowH = 20.dp.toPx() * bloomScale.coerceAtLeast(0.4f)
+                    val bloomCenterY = if (isTop) yTop + barH * 0.4f else yTop + barH * 0.6f
                     drawRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                palette.bloom.copy(alpha = (0.48f * bloomScale).coerceAtMost(0.75f)),
-                                palette.bright.copy(alpha = (0.28f * bloomScale).coerceAtMost(0.5f)),
-                                palette.bloom.copy(alpha = (0.48f * bloomScale).coerceAtMost(0.75f)),
+                                palette.bloom.copy(alpha = (0.36f * bloomScale).coerceAtMost(0.58f)),
+                                palette.bright.copy(alpha = (0.16f * bloomScale).coerceAtMost(0.32f)),
+                                palette.bloom.copy(alpha = (0.36f * bloomScale).coerceAtMost(0.58f)),
                                 Color.Transparent
                             ),
                             startY = bloomCenterY - bloomGlowH,
@@ -267,82 +266,97 @@ fun SystemWindowBlueprint(
                         size = Size(w + overhang * 2f, bloomGlowH * 2f)
                     )
 
-                    // Solid glowing crystalline body gradient
+                    // TRANSLUCENT smoky void-glass body (NOT solid opaque!)
                     drawPath(
                         path = barPath,
                         brush = Brush.horizontalGradient(
                             colors = listOf(
-                                palette.mid.copy(alpha = 0.82f),
-                                palette.bright.copy(alpha = 0.96f),
-                                palette.ice,
-                                palette.bright.copy(alpha = 0.96f),
-                                palette.mid.copy(alpha = 0.82f)
+                                palette.deep.copy(alpha = 0.14f),
+                                palette.mid.copy(alpha = 0.28f),
+                                palette.bright.copy(alpha = 0.24f),
+                                palette.mid.copy(alpha = 0.28f),
+                                palette.deep.copy(alpha = 0.14f)
                             ),
                             startX = -overhang,
                             endX = w + overhang
                         )
                     )
 
-                    // Seamless counter-flowing skewed crystalline shards inside the plasma bar
-                    val shardCount = 9
                     val totalSpan = w + overhang * 2f
-                    val stepW = totalSpan / shardCount
                     clipRect(left = -overhang, top = yTop, right = w + overhang, bottom = yTop + barH) {
-                        for (s in 0 until shardCount) {
-                            // Exact modulo wrap with integer speed = ZERO jump!
-                            val rawPos = ((s.toFloat() / shardCount) + (phase * dir)) % 1f
+                        // Organic translucent plasma wisps / filaments drifting seamlessly
+                        for (f in 0 until 6) {
+                            val rawPos = ((f.toFloat() / 6f) + (phase * dir)) % 1f
                             val norm = if (rawPos < 0f) rawPos + 1f else rawPos
-                            val sx = -overhang + norm * totalSpan
-                            val shardW = stepW * 0.42f
-                            val alpha = 0.16f + 0.32f * sin(norm * PI.toFloat()).coerceIn(0f, 1f)
-                            val shardPath = Path().apply {
-                                moveTo(sx, yTop)
-                                lineTo(sx + shardW, yTop)
-                                lineTo(sx + shardW - 6.dp.toPx(), yTop + barH)
-                                lineTo(sx - 6.dp.toPx(), yTop + barH)
-                                close()
-                            }
-                            drawPath(shardPath, color = palette.ice.copy(alpha = alpha))
+                            val cx = -overhang + norm * totalSpan
+                            val wispW = (26.dp.toPx() + (f % 3) * 18.dp.toPx())
+                            val wispAlpha = (0.14f + 0.28f * sin(norm * PI.toFloat()).coerceIn(0f, 1f)) *
+                                (0.65f + 0.35f * sin(phase * twoPi + f * 1.7f))
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        palette.bright.copy(alpha = wispAlpha),
+                                        palette.ice.copy(alpha = wispAlpha * 0.9f),
+                                        Color.Transparent
+                                    ),
+                                    startX = cx - wispW,
+                                    endX = cx + wispW
+                                ),
+                                topLeft = Offset(cx - wispW, yTop + 1f),
+                                size = Size(wispW * 2f, barH - 2f)
+                            )
                         }
 
-                        // Soft wide horizontal plasma sheen sweep (replaces cheesy round pinpoint dots!)
-                        val sheenRaw = if (isTop) phase else (1f - phase)
-                        val sheenX = -overhang + sheenRaw * (totalSpan + 80.dp.toPx()) - 40.dp.toPx()
-                        val sheenFade = sin(sheenRaw * PI.toFloat()).coerceIn(0f, 1f)
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.72f * sheenFade), Color.Transparent),
-                                startX = sheenX - 42.dp.toPx(),
-                                endX = sheenX + 42.dp.toPx()
-                            ),
-                            topLeft = Offset(sheenX - 42.dp.toPx(), yTop),
-                            size = Size(84.dp.toPx(), barH)
-                        )
+                        // Thin irregular electric fracture lines inside the glass bar
+                        for (k in 0 until 4) {
+                            val rawX = ((k * 0.25f) + (phase * -dir)) % 1f
+                            val nx = if (rawX < 0f) rawX + 1f else rawX
+                            val x1 = -overhang + nx * totalSpan
+                            val x2 = x1 + 22.dp.toPx()
+                            val fy1 = if (k % 2 == 0) yTop + barH * 0.25f else yTop + barH * 0.72f
+                            val fy2 = if (k % 2 == 0) yTop + barH * 0.75f else yTop + barH * 0.28f
+                            val a = 0.28f + 0.34f * sin(nx * PI.toFloat()).coerceIn(0f, 1f)
+                            drawLine(
+                                color = palette.ice.copy(alpha = a),
+                                start = Offset(x1, fy1),
+                                end = Offset(x2, fy2),
+                                strokeWidth = 1.dp.toPx()
+                            )
+                        }
+
+                        // Chromatic glitch bar slice when glitchActive triggers
+                        if (glitchActive) {
+                            drawRect(
+                                color = SystemThemeTokens.CyanGhost.copy(alpha = 0.42f),
+                                topLeft = Offset(-overhang + glitchOffset * 2f, yTop),
+                                size = Size(totalSpan * 0.38f, barH * 0.55f)
+                            )
+                        }
                     }
 
-                    // Razor-sharp white-hot plasma inner core line
-                    val coreY = if (isTop) yTop + barH * 0.38f else yTop + barH * 0.62f
+                    // Razor-sharp glowing neon outer & inner rim lines (anime signature look!)
+                    val outerY = if (isTop) yTop + 0.8f else yTop + barH - 0.8f
+                    val innerY = if (isTop) yTop + barH - 0.8f else yTop + 0.8f
                     drawLine(
                         brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                palette.bright.copy(alpha = 0.4f),
-                                Color.White.copy(alpha = 0.96f),
-                                Color.White.copy(alpha = 0.96f),
-                                palette.bright.copy(alpha = 0.4f)
-                            ),
-                            startX = -overhang + bevel * 0.4f,
-                            endX = w + overhang - bevel * 0.4f
+                            colors = listOf(Color.Transparent, palette.bright, Color.White.copy(alpha = 0.92f), palette.bright, Color.Transparent),
+                            startX = -overhang,
+                            endX = w + overhang
                         ),
-                        start = Offset(-overhang + bevel * 0.4f, coreY),
-                        end = Offset(w + overhang - bevel * 0.4f, coreY),
-                        strokeWidth = 1.6.dp.toPx()
+                        start = Offset(-overhang, outerY),
+                        end = Offset(w + overhang, outerY),
+                        strokeWidth = 1.7.dp.toPx()
                     )
-
-                    // Crisp outer bevel border
-                    drawPath(
-                        path = barPath,
-                        color = palette.ice.copy(alpha = 0.75f),
-                        style = Stroke(width = 0.9.dp.toPx())
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, palette.mid.copy(alpha = 0.7f), palette.ice.copy(alpha = 0.85f), palette.mid.copy(alpha = 0.7f), Color.Transparent),
+                            startX = -overhang + bevel,
+                            endX = w + overhang - bevel
+                        ),
+                        start = Offset(-overhang + bevel, innerY),
+                        end = Offset(w + overhang - bevel, innerY),
+                        strokeWidth = 1.1.dp.toPx()
                     )
                 }
 
