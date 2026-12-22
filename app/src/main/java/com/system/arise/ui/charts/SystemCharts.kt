@@ -72,7 +72,7 @@ fun HexStatRadarChart(
                         detectTapGestures { tap ->
                             val cx = size.width * 0.5f
                             val cy = size.height * 0.5f
-                            val r = size.minDimension * 0.39f
+                            val r = minOf(size.width, size.height) * 0.39f
                             var nearest = types.first()
                             var bestDist = Float.MAX_VALUE
                             types.forEachIndexed { i, t ->
@@ -91,7 +91,7 @@ fun HexStatRadarChart(
             ) {
                 val cx = size.width * 0.5f
                 val cy = size.height * 0.5f
-                val r = size.minDimension * 0.39f
+                val r = minOf(size.width, size.height) * 0.39f
 
                 // Concentric hexagonal guides
                 listOf(0.25f, 0.5f, 0.75f, 1.0f).forEach { ring ->
