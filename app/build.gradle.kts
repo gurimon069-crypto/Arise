@@ -8,46 +8,14 @@ android {
     namespace = "com.system.arise"
     compileSdk = 34
 
-    // Auto-increment versionCode on every GitHub Actions run so Android always allows in-place updates
-    val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-    val computedVersionCode = (ciRunNumber + 1).coerceAtLeast(2)
-
     defaultConfig {
         applicationId = "com.system.arise"
         minSdk = 26
         targetSdk = 34
-        versionCode = computedVersionCode
-        versionName = "2.0.$ciRunNumber"
-
+        versionCode = 1
+        versionName = "1.0.0"
         vectorDrawables {
             useSupportLibrary = true
-        }
-    }
-
-    val keystorePath = System.getenv("KEYSTORE_PATH")
-    val hasReleaseSigning = !keystorePath.isNullOrBlank() &&
-        !System.getenv("KEYSTORE_PASSWORD").isNullOrBlank() &&
-        !System.getenv("KEY_ALIAS").isNullOrBlank() &&
-        !System.getenv("KEY_PASSWORD").isNullOrBlank()
-
-    val stableDebugKeystore = file("debug-ci.keystore")
-
-    signingConfigs {
-        if (stableDebugKeystore.exists()) {
-            create("stableDebug") {
-                storeFile = stableDebugKeystore
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
-            }
-        }
-        if (hasReleaseSigning) {
-            create("release") {
-                storeFile = file(keystorePath!!)
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEY_PASSWORD")
-            }
         }
     }
 
@@ -58,18 +26,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            if (hasReleaseSigning) {
-                signingConfig = signingConfigs.getByName("release")
-            } else if (stableDebugKeystore.exists()) {
-                signingConfig = signingConfigs.getByName("stableDebug")
-            }
-        }
-        debug {
-            applicationIdSuffix = ".debug"
-            isDebuggable = true
-            if (stableDebugKeystore.exists()) {
-                signingConfig = signingConfigs.getByName("stableDebug")
-            }
         }
     }
 
@@ -84,7 +40,6 @@ android {
 
     buildFeatures {
         compose = true
-        buildConfig = true
     }
 
     packaging {
@@ -95,17 +50,16 @@ android {
 }
 
 dependencies {
+    val composeBom = platform("androidx.compose:compose-bom:2024.06.00")
+    implementation(composeBom)
+
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.3")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.3")
     implementation("androidx.activity:activity-compose:1.9.0")
-
-    implementation(platform("androidx.compose:compose-bom:2024.06.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.foundation:foundation")
-
-    debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
 }
