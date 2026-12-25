@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -173,16 +174,16 @@ fun SystemGlassPanel(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2000, easing = LinearEasing),
+            animation = tween(durationMillis = 2200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "railFlow"
     )
     val pulse by infinite.animateFloat(
-        initialValue = 0.78f,
+        initialValue = 0.8f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500),
+            animation = tween(durationMillis = 1400),
             repeatMode = RepeatMode.Reverse
         ),
         label = "railPulse"
@@ -245,7 +246,7 @@ fun SystemGlassPanel(
 
     Box(
         modifier = modifier
-            .padding(vertical = 18.dp, horizontal = 8.dp)
+            .padding(vertical = 22.dp, horizontal = 12.dp)
             .graphicsLayer {
                 rotationX = tiltX
                 rotationY = tiltY
@@ -275,17 +276,18 @@ fun SystemGlassPanel(
                 )
             }
             .drawWithCache {
-                val railH = 9.dp.toPx()
-                val overhang = 8.dp.toPx()
+                val railH = 14.dp.toPx()
+                val overhang = 12.dp.toPx()
+                val bevel = 7.dp.toPx()
                 val glowPaintOuter = AndroidPaint().apply {
                     isAntiAlias = true
                     style = AndroidPaint.Style.FILL
-                    maskFilter = BlurMaskFilter(34f, BlurMaskFilter.Blur.NORMAL)
+                    maskFilter = BlurMaskFilter(40f, BlurMaskFilter.Blur.NORMAL)
                 }
                 val glowPaintMid = AndroidPaint().apply {
                     isAntiAlias = true
                     style = AndroidPaint.Style.FILL
-                    maskFilter = BlurMaskFilter(14f, BlurMaskFilter.Blur.NORMAL)
+                    maskFilter = BlurMaskFilter(16f, BlurMaskFilter.Blur.NORMAL)
                 }
                 val railStrokeGlow = AndroidPaint().apply {
                     isAntiAlias = true
@@ -298,14 +300,14 @@ fun SystemGlassPanel(
                     val w = size.width
                     val h = size.height
 
-                    // 1. Unified themed holographic glass interior
+                    // 1. Dark holographic glass core
                     drawRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(animGlassTop, animGlassMid, animGlassBot)
                         )
                     )
 
-                    // 2. Animated energy caustics (matches active blue/purple/red palette!)
+                    // 2. Interior drifting energy caustics
                     val causticPoolA = Offset(
                         x = w * (0.3f + 0.18f * sin(causticTime)),
                         y = h * (0.28f + 0.12f * cos(causticTime * 0.8f))
@@ -317,7 +319,7 @@ fun SystemGlassPanel(
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                animCore.copy(alpha = 0.24f * pulse),
+                                animCore.copy(alpha = 0.22f * pulse),
                                 animDeep.copy(alpha = 0.08f),
                                 Color.Transparent
                             ),
@@ -331,7 +333,7 @@ fun SystemGlassPanel(
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                animHighlight.copy(alpha = 0.18f * pulse),
+                                animHighlight.copy(alpha = 0.16f * pulse),
                                 Color.Transparent
                             ),
                             center = causticPoolB,
@@ -361,81 +363,173 @@ fun SystemGlassPanel(
                         )
                     }
 
-                    // 3. Gaussian Neon Plasma Rails (100% palette-matched!)
-                    fun drawAnimePlasmaRail(yTop: Float, flowProgress: Float) {
+                    // 3. ANIME-EXACT 3-LAYER PLASMA PROJECTOR RAILS (Top & Bottom)
+                    fun drawAnimePlasmaRail(yTop: Float, isTop: Boolean, phaseOffset: Float) {
+                        val yMid = yTop + railH * 0.5f
+
+                        // Optical neon bloom fading cleanly into void
                         drawIntoCanvas { canvas ->
                             val nc = canvas.nativeCanvas
-                            glowPaintOuter.color = animCore.copy(alpha = 0.62f * pulse).toArgb()
+                            glowPaintOuter.color = animCore.copy(alpha = 0.64f * pulse).toArgb()
                             nc.drawRoundRect(
                                 -overhang + 4f,
-                                yTop - 4f,
+                                yTop - 6f,
                                 w + overhang - 4f,
-                                yTop + railH + 4f,
-                                10f,
-                                10f,
+                                yTop + railH + 6f,
+                                12f,
+                                12f,
                                 glowPaintOuter
                             )
-                            glowPaintMid.color = animCore.copy(alpha = 0.94f).toArgb()
+                            glowPaintMid.color = animHighlight.copy(alpha = 0.56f * pulse).toArgb()
                             nc.drawRoundRect(
                                 -overhang,
-                                yTop,
+                                yTop + 1f,
                                 w + overhang,
-                                yTop + railH,
+                                yTop + railH - 1f,
                                 6f,
                                 6f,
                                 glowPaintMid
                             )
                         }
 
-                        val bar = Path().apply {
-                            moveTo(-overhang, yTop + railH * 0.25f)
-                            lineTo(-overhang + 6.dp.toPx(), yTop)
-                            lineTo(w + overhang - 6.dp.toPx(), yTop)
-                            lineTo(w + overhang, yTop + railH * 0.25f)
-                            lineTo(w + overhang, yTop + railH * 0.78f)
-                            lineTo(w + overhang - 6.dp.toPx(), yTop + railH)
-                            lineTo(-overhang + 6.dp.toPx(), yTop + railH)
-                            lineTo(-overhang, yTop + railH * 0.78f)
-                            close()
+                        // Trapezoid beveled projector beam path
+                        val barPath = Path().apply {
+                            if (isTop) {
+                                moveTo(-overhang, yTop)
+                                lineTo(w + overhang, yTop)
+                                lineTo(w + overhang - bevel, yTop + railH)
+                                lineTo(-overhang + bevel, yTop + railH)
+                                close()
+                            } else {
+                                moveTo(-overhang + bevel, yTop)
+                                lineTo(w + overhang - bevel, yTop)
+                                lineTo(w + overhang, yTop + railH)
+                                lineTo(-overhang, yTop + railH)
+                                close()
+                            }
                         }
+
+                        // Deep sapphire-translucent glass housing
                         drawPath(
-                            path = bar,
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(animDeep, animCore, animHighlight, animCore, animDeep)
+                            path = barPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    animDeep.copy(alpha = 0.92f),
+                                    animCore.copy(alpha = 0.72f),
+                                    animDeep.copy(alpha = 0.92f)
+                                ),
+                                startY = yTop,
+                                endY = yTop + railH
                             )
                         )
 
-                        val surgeX = (w + overhang * 2) * flowProgress - overhang
-                        val surgeW = w * 0.28f
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    animHighlight.copy(alpha = 0.85f),
-                                    animFilament,
-                                    animHighlight.copy(alpha = 0.85f),
-                                    Color.Transparent
-                                ),
-                                startX = surgeX - surgeW * 0.5f,
-                                endX = surgeX + surgeW * 0.5f
+                        // Clip internal churning plasma cells + electric filament wave inside beam
+                        clipPath(barPath) {
+                            // 7 drifting glowing plasma caustic hotspots trapped inside the glass rail
+                            for (i in 0..6) {
+                                val speed = 0.45f + (i % 3) * 0.25f
+                                val cxNorm = ((railFlow * speed + i * 0.16f + phaseOffset) % 1.2f) - 0.1f
+                                val cx = cxNorm * (w + overhang * 2) - overhang
+                                val cy = yMid + sin(causticTime * (1.8f + i * 0.4f) + i) * (railH * 0.28f)
+                                val cellRadius = railH * (1.5f + 0.6f * sin(causticTime * 2f + i))
+
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            animFilament.copy(alpha = 0.9f * pulse),
+                                            animHighlight.copy(alpha = 0.65f),
+                                            animCore.copy(alpha = 0.25f),
+                                            Color.Transparent
+                                        ),
+                                        center = Offset(cx, cy),
+                                        radius = cellRadius
+                                    ),
+                                    center = Offset(cx, cy),
+                                    radius = cellRadius,
+                                    blendMode = BlendMode.Plus
+                                )
+                            }
+
+                            // Churning liquid-plasma electric vein running edge to edge
+                            val veinPath = Path()
+                            var vx = -overhang
+                            while (vx <= w + overhang) {
+                                val norm = (vx + overhang) / (w + overhang * 2)
+                                val wave = sin(norm * 18f + causticTime * 3.5f + phaseOffset * 6f) * (railH * 0.2f) +
+                                    cos(norm * 31f - causticTime * 5f) * (railH * 0.12f)
+                                if (vx == -overhang) veinPath.moveTo(vx, yMid + wave)
+                                else veinPath.lineTo(vx, yMid + wave)
+                                vx += 10f
+                            }
+                            drawPath(
+                                path = veinPath,
+                                color = animFilament.copy(alpha = 0.88f),
+                                style = Stroke(width = 1.6.dp.toPx()),
+                                blendMode = BlendMode.Plus
+                            )
+
+                            // Top & bottom razor inner specular reflection bars
+                            drawLine(
+                                color = animFilament.copy(alpha = 0.72f),
+                                start = Offset(-overhang, yTop + 1.5.dp.toPx()),
+                                end = Offset(w + overhang, yTop + 1.5.dp.toPx()),
+                                strokeWidth = 1.dp.toPx()
+                            )
+                        }
+
+                        // Razor beveled outer rim around the projector beam
+                        drawPath(
+                            path = barPath,
+                            color = animHighlight.copy(alpha = 0.95f),
+                            style = Stroke(width = 1.3.dp.toPx())
+                        )
+
+                        // Corner projector joint flares on left & right clamps
+                        val leftClampX = 0f
+                        val rightClampX = w
+                        val clampY = if (isTop) yTop + railH else yTop
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(animFilament, animHighlight.copy(alpha = 0.7f), Color.Transparent),
+                                center = Offset(leftClampX, clampY),
+                                radius = 14.dp.toPx()
                             ),
-                            topLeft = Offset(-overhang, yTop + 1.5.dp.toPx()),
-                            size = Size(w + overhang * 2, railH - 3.dp.toPx()),
+                            center = Offset(leftClampX, clampY),
+                            radius = 14.dp.toPx(),
+                            blendMode = BlendMode.Plus
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(animFilament, animHighlight.copy(alpha = 0.7f), Color.Transparent),
+                                center = Offset(rightClampX, clampY),
+                                radius = 14.dp.toPx()
+                            ),
+                            center = Offset(rightClampX, clampY),
+                            radius = 14.dp.toPx(),
                             blendMode = BlendMode.Plus
                         )
 
+                        // Small stepped corner bracket caps
+                        val capH = 7.dp.toPx()
+                        val capDir = if (isTop) 1f else -1f
                         drawLine(
-                            color = animFilament.copy(alpha = 0.94f),
-                            start = Offset(-overhang + 8.dp.toPx(), yTop + railH * 0.45f),
-                            end = Offset(w + overhang - 8.dp.toPx(), yTop + railH * 0.45f),
-                            strokeWidth = 1.4.dp.toPx()
+                            color = animHighlight,
+                            start = Offset(0f, clampY),
+                            end = Offset(0f, clampY + capDir * capH),
+                            strokeWidth = 2.6.dp.toPx()
+                        )
+                        drawLine(
+                            color = animHighlight,
+                            start = Offset(w, clampY),
+                            end = Offset(w, clampY + capDir * capH),
+                            strokeWidth = 2.6.dp.toPx()
                         )
                     }
 
-                    drawAnimePlasmaRail(yTop = 0f, flowProgress = railFlow)
-                    drawAnimePlasmaRail(yTop = h - railH, flowProgress = 1f - railFlow)
+                    drawAnimePlasmaRail(yTop = 0f, isTop = true, phaseOffset = 0f)
+                    drawAnimePlasmaRail(yTop = h - railH, isTop = false, phaseOffset = 0.43f)
 
-                    // 4. Independent Stochastic Glitched Side Rails (100% palette-matched!)
+                    // 4. Independent Stochastic Glitched Side Rails
                     fun drawSideRail(isLeft: Boolean, glitch: SideGlitchState) {
                         val edgeX = if (isLeft) 0f else w
                         val dir = if (isLeft) 1f else -1f
@@ -502,7 +596,7 @@ fun SystemGlassPanel(
                     drawSideRail(isLeft = false, glitch = rightGlitch)
                 }
             }
-            .padding(horizontal = 20.dp, vertical = 22.dp)
+            .padding(horizontal = 20.dp, vertical = 26.dp)
     ) {
         Column(
             modifier = Modifier
