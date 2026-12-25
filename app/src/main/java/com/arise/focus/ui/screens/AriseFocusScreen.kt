@@ -19,6 +19,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -32,11 +33,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,12 +88,15 @@ import com.arise.focus.data.SystemMode
 import com.arise.focus.data.achievementTitles
 import com.arise.focus.data.defaultGrowthHistory
 import com.arise.focus.data.defaultPlayerStats
+import com.arise.focus.data.quickAddPresets
 import com.arise.focus.data.rankTiers
 import com.arise.focus.service.FocusBlockPrefs
 import com.arise.focus.ui.components.GlowingText
 import com.arise.focus.ui.components.SystemGlassPanel
 import com.arise.focus.ui.components.SystemHeaderRow
 import com.arise.focus.ui.theme.SystemColors
+import com.arise.focus.ui.theme.SystemPalette
+import com.arise.focus.ui.theme.paletteForMode
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -105,14 +114,15 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
         )
     }
 
-    val activeAccent by animateColorAsState(
-        targetValue = when (state.mode) {
-            SystemMode.STANDBY -> SystemColors.ElectricBlue
-            SystemMode.ARISE_ACTIVE -> SystemColors.ShadowViolet
-            SystemMode.PENALTY -> SystemColors.PenaltyRed
-        },
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
-        label = "screenAccent"
+    val rawPalette = paletteForMode(state.mode)
+    val palette = SystemPalette(
+        deep = animateColorAsState(rawPalette.deep, spring(stiffness = Spring.StiffnessLow), label = "scDeep").value,
+        core = animateColorAsState(rawPalette.core, spring(stiffness = Spring.StiffnessLow), label = "scCore").value,
+        highlight = animateColorAsState(rawPalette.highlight, spring(stiffness = Spring.StiffnessLow), label = "scHi").value,
+        filament = animateColorAsState(rawPalette.filament, spring(stiffness = Spring.StiffnessLow), label = "scFil").value,
+        glassTop = animateColorAsState(rawPalette.glassTop, spring(stiffness = Spring.StiffnessLow), label = "scGT").value,
+        glassMid = animateColorAsState(rawPalette.glassMid, spring(stiffness = Spring.StiffnessLow), label = "scGM").value,
+        glassBottom = animateColorAsState(rawPalette.glassBottom, spring(stiffness = Spring.StiffnessLow), label = "scGB").value
     )
 
     val entranceProgress = remember { Animatable(0f) }
@@ -143,12 +153,37 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
         }
     }
 
-    // Interactive Rank Ladder Pop-Up Window
     if (state.showRankWindow) {
         RankWindowDialog(
             totalMinutes = state.totalFocusMinutes,
-            accentColor = activeAccent,
+            palette = palette,
             onDismiss = { state = state.copy(showRankWindow = false) }
+        )
+    }
+
+    if (state.showAddAppDialog) {
+        AddTargetDialog(
+            palette = palette,
+            onDismiss = { state = state.copy(showAddAppDialog = false) },
+            onAddApp = { newApp ->
+                val exists = state.blockedApps.any {
+                    it.packageName.equals(newApp.packageName, ignoreCase = true)
+                }
+                if (!exists) {
+                    val updated = listOf(newApp) + state.blockedApps
+                    state = state.copy(blockedApps = updated, showAddAppDialog = false)
+                    if (state.mode == SystemMode.ARISE_ACTIVE) {
+                        FocusBlockPrefs.setActive(
+                            context,
+                            true,
+                            updated.filter { it.isBlocked }.map { it.packageName }.toSet()
+                        )
+                    }
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                } else {
+                    state = state.copy(showAddAppDialog = false)
+                }
+            }
         )
     }
 
@@ -160,18 +195,19 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            activeAccent.copy(alpha = 0.24f),
+                            palette.core.copy(alpha = 0.25f),
+                            palette.deep.copy(alpha = 0.08f),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.5f, size.height * 0.2f),
-                        radius = size.width * 0.95f
+                        center = Offset(size.width * 0.5f, size.height * 0.22f),
+                        radius = size.width * 1.0f
                     )
                 )
             }
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Persistent Holographic Top Status Header
+        // Persistent Unified Top Status Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -180,8 +216,8 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                     alpha = entranceProgress.value
                     translationY = (1f - entranceProgress.value) * -28f
                 }
-                .border(0.9.dp, activeAccent.copy(alpha = 0.65f))
-                .background(SystemColors.GlassFill)
+                .border(0.9.dp, palette.core.copy(alpha = 0.72f))
+                .background(palette.glassTop)
                 .clickable {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     state = state.copy(showRankWindow = true)
@@ -193,8 +229,8 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
             Column {
                 GlowingText(
                     text = "STATUS // ${state.rankLabel}",
-                    color = SystemColors.CoreCyan,
-                    glowColor = activeAccent,
+                    color = palette.highlight,
+                    glowColor = palette.core,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 2.sp,
@@ -202,7 +238,8 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                 )
                 GlowingText(
                     text = "LEVEL ${state.playerLevel}",
-                    glowColor = activeAccent,
+                    color = palette.filament,
+                    glowColor = palette.core,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold,
                     blurRadius = 14f
@@ -213,7 +250,7 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                 horizontalAlignment = Alignment.End
             ) {
                 Text(
-                    text = if (state.mode == SystemMode.ARISE_ACTIVE) "FOCUS LOCKED" else "TAP FOR RANKS",
+                    text = if (state.mode == SystemMode.ARISE_ACTIVE) "SHADOW LOCKED" else "TAP FOR RANKS",
                     color = SystemColors.TextSecondary,
                     fontSize = 9.sp,
                     letterSpacing = 1.4.sp
@@ -221,7 +258,7 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                 Spacer(modifier = Modifier.height(6.dp))
                 LinearProgressIndicator(
                     progress = { state.xpProgress },
-                    color = SystemColors.CoreCyan,
+                    color = palette.highlight,
                     trackColor = Color.White.copy(alpha = 0.14f),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -230,7 +267,6 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
             }
         }
 
-        // Animated Main Tab Content
         Box(modifier = Modifier.weight(1f)) {
             AnimatedContent(
                 targetState = state.currentTab,
@@ -242,16 +278,14 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                             stiffness = Spring.StiffnessMediumLow
                         )
                     ) { it / 4 * direction } + fadeIn())
-                        .togetherWith(
-                            slideOutHorizontally { -it / 4 * direction } + fadeOut()
-                        )
+                        .togetherWith(slideOutHorizontally { -it / 4 * direction } + fadeOut())
                 },
                 label = "tabTransition"
             ) { tab ->
                 when (tab) {
                     AriseTab.QUEST -> QuestTabContent(
                         state = state,
-                        activeAccent = activeAccent,
+                        palette = palette,
                         onActionClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             when (state.mode) {
@@ -291,28 +325,42 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                                     updated.filter { it.isBlocked }.map { it.packageName }.toSet()
                                 )
                             }
+                        },
+                        onRemoveApp = { app ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val updated = state.blockedApps.filterNot { it.packageName == app.packageName }
+                            state = state.copy(blockedApps = updated)
+                            if (state.mode == SystemMode.ARISE_ACTIVE) {
+                                FocusBlockPrefs.setActive(
+                                    context,
+                                    true,
+                                    updated.filter { it.isBlocked }.map { it.packageName }.toSet()
+                                )
+                            }
+                        },
+                        onOpenAddDialog = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            state = state.copy(showAddAppDialog = true)
                         }
                     )
 
                     AriseTab.GROWTH -> GrowthTabContent(
                         state = state,
-                        activeAccent = activeAccent,
+                        palette = palette,
                         onOpenRankWindow = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             state = state.copy(showRankWindow = true)
                         }
                     )
 
-                    AriseTab.CREDITS -> CreditsTabContent(
-                        activeAccent = activeAccent
-                    )
+                    AriseTab.CREDITS -> CreditsTabContent(palette = palette)
                 }
             }
         }
 
         AriseBottomNavBar(
             selectedTab = state.currentTab,
-            accentColor = activeAccent,
+            palette = palette,
             onSelectTab = { newTab ->
                 if (state.currentTab != newTab) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -324,14 +372,163 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
 }
 
 @Composable
+private fun AddTargetDialog(
+    palette: SystemPalette,
+    onDismiss: () -> Unit,
+    onAddApp: (BlockedApp) -> Unit
+) {
+    var nameInput by remember { mutableStateOf("") }
+    var pkgInput by remember { mutableStateOf("") }
+    var categoryInput by remember { mutableStateOf("Social") }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = palette.highlight,
+        unfocusedBorderColor = palette.core.copy(alpha = 0.45f),
+        focusedTextColor = SystemColors.TextPrimary,
+        unfocusedTextColor = SystemColors.TextPrimary,
+        focusedLabelColor = palette.highlight,
+        unfocusedLabelColor = SystemColors.TextSecondary,
+        cursorColor = palette.highlight
+    )
+
+    Dialog(onDismissRequest = onDismiss) {
+        SystemGlassPanel(palette = palette, enableSpringTilt = false) {
+            SystemHeaderRow(title = "ADD TARGET", palette = palette)
+
+            Text(
+                text = "QUICK PRESETS",
+                color = SystemColors.TextSecondary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.6.sp
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                quickAddPresets.forEach { preset ->
+                    Box(
+                        modifier = Modifier
+                            .border(0.8.dp, palette.core.copy(alpha = 0.7f))
+                            .background(palette.core.copy(alpha = 0.14f))
+                            .clickable {
+                                nameInput = preset.label
+                                pkgInput = preset.packageName
+                                categoryInput = preset.category
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = preset.label,
+                            color = palette.filament,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedTextField(
+                value = nameInput,
+                onValueChange = { nameInput = it },
+                label = { Text("App Name", fontSize = 12.sp) },
+                singleLine = true,
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = pkgInput,
+                onValueChange = { pkgInput = it },
+                label = { Text("Package (e.g. com.discord)", fontSize = 12.sp) },
+                singleLine = true,
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = categoryInput,
+                onValueChange = { categoryInput = it },
+                label = { Text("Category", fontSize = 12.sp) },
+                singleLine = true,
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(0.9.dp, palette.core.copy(alpha = 0.5f))
+                        .clickable { onDismiss() }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "CANCEL",
+                        color = SystemColors.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.5.sp
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.1.dp, palette.highlight)
+                        .background(palette.core.copy(alpha = 0.25f))
+                        .clickable {
+                            val cleanName = nameInput.trim()
+                            val cleanPkg = pkgInput.trim()
+                            if (cleanName.isNotEmpty() && cleanPkg.isNotEmpty()) {
+                                onAddApp(
+                                    BlockedApp(
+                                        packageName = cleanPkg,
+                                        label = cleanName,
+                                        category = categoryInput.trim().ifEmpty { "Custom" },
+                                        isBlocked = true,
+                                        isCustom = true
+                                    )
+                                )
+                            }
+                        }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GlowingText(
+                        text = "SEAL",
+                        color = palette.filament,
+                        glowColor = palette.core,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 2.sp,
+                        blurRadius = 10f
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun RankWindowDialog(
     totalMinutes: Int,
-    accentColor: Color,
+    palette: SystemPalette,
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        SystemGlassPanel(accentColor = accentColor, enableSpringTilt = false) {
-            SystemHeaderRow(title = "RANK SYSTEM", accentColor = accentColor)
+        SystemGlassPanel(palette = palette, enableSpringTilt = false) {
+            SystemHeaderRow(title = "RANK SYSTEM", palette = palette)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 rankTiers.forEach { tier ->
                     val unlocked = totalMinutes >= tier.minMinutes
@@ -340,9 +537,9 @@ private fun RankWindowDialog(
                             .fillMaxWidth()
                             .border(
                                 0.8.dp,
-                                if (unlocked) accentColor.copy(alpha = 0.85f) else SystemColors.WireframeBorder.copy(alpha = 0.25f)
+                                if (unlocked) palette.core.copy(alpha = 0.85f) else SystemColors.WireframeBorder.copy(alpha = 0.25f)
                             )
-                            .background(if (unlocked) accentColor.copy(alpha = 0.16f) else Color.Transparent)
+                            .background(if (unlocked) palette.core.copy(alpha = 0.16f) else Color.Transparent)
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -350,8 +547,8 @@ private fun RankWindowDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             GlowingText(
                                 text = tier.code,
-                                color = if (unlocked) SystemColors.TextPrimary else SystemColors.TextSecondary,
-                                glowColor = if (unlocked) accentColor else Color.Transparent,
+                                color = if (unlocked) palette.filament else SystemColors.TextSecondary,
+                                glowColor = if (unlocked) palette.core else Color.Transparent,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 blurRadius = 10f
@@ -364,7 +561,7 @@ private fun RankWindowDialog(
                         }
                         Text(
                             text = if (unlocked) "UNLOCKED" else "${tier.minMinutes / 60}H",
-                            color = if (unlocked) SystemColors.CoreCyan else SystemColors.TextSecondary,
+                            color = if (unlocked) palette.highlight else SystemColors.TextSecondary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp
@@ -375,7 +572,7 @@ private fun RankWindowDialog(
             Spacer(modifier = Modifier.height(14.dp))
             AriseSpringButton(
                 label = "CLOSE",
-                accentColor = accentColor,
+                palette = palette,
                 onClick = onDismiss
             )
         }
@@ -385,9 +582,11 @@ private fun RankWindowDialog(
 @Composable
 private fun QuestTabContent(
     state: FocusUiState,
-    activeAccent: Color,
+    palette: SystemPalette,
     onActionClick: () -> Unit,
-    onToggleApp: (BlockedApp) -> Unit
+    onToggleApp: (BlockedApp) -> Unit,
+    onRemoveApp: (BlockedApp) -> Unit,
+    onOpenAddDialog: () -> Unit
 ) {
     val minutes = state.remainingSeconds / 60
     val seconds = state.remainingSeconds % 60
@@ -398,10 +597,10 @@ private fun QuestTabContent(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "quest_panel") {
-            SystemGlassPanel(accentColor = activeAccent) {
+            SystemGlassPanel(palette = palette) {
                 AnimatedContent(
                     targetState = state.mode,
                     transitionSpec = {
@@ -421,7 +620,7 @@ private fun QuestTabContent(
                                 SystemMode.ARISE_ACTIVE -> "SHADOW LOCK"
                                 SystemMode.PENALTY -> "NOTIFICATION"
                             },
-                            accentColor = activeAccent
+                            palette = palette
                         )
 
                         if (mode == SystemMode.PENALTY) {
@@ -430,7 +629,7 @@ private fun QuestTabContent(
                                     append("Access to ")
                                     withStyle(
                                         SpanStyle(
-                                            color = SystemColors.TextPrimary,
+                                            color = palette.filament,
                                             fontWeight = FontWeight.Bold,
                                             fontStyle = FontStyle.Italic
                                         )
@@ -456,7 +655,8 @@ private fun QuestTabContent(
                         } else {
                             GlowingText(
                                 text = "GOAL",
-                                glowColor = activeAccent,
+                                color = palette.filament,
+                                glowColor = palette.core,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 2.4.sp,
@@ -466,12 +666,13 @@ private fun QuestTabContent(
                             Spacer(modifier = Modifier.height(6.dp))
                             GlowingText(
                                 text = formattedTime,
-                                glowColor = activeAccent,
+                                color = palette.filament,
+                                glowColor = palette.core,
                                 fontSize = 48.sp,
                                 fontWeight = FontWeight.Black,
                                 fontFamily = FontFamily.Monospace,
                                 letterSpacing = 3.sp,
-                                blurRadius = 22f
+                                blurRadius = 24f
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
@@ -495,7 +696,7 @@ private fun QuestTabContent(
                                 SystemMode.ARISE_ACTIVE -> "RELEASE LOCK"
                                 SystemMode.PENALTY -> "RETURN TO QUEST"
                             },
-                            accentColor = activeAccent,
+                            palette = palette,
                             onClick = onActionClick
                         )
                     }
@@ -503,17 +704,42 @@ private fun QuestTabContent(
             }
         }
 
+        // Section header with + ADD APP button
         item(key = "apps_header") {
-            GlowingText(
-                text = "SEALED TARGETS (${state.blockedApps.count { it.isBlocked }})",
-                color = SystemColors.TextSecondary,
-                glowColor = activeAccent,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp,
-                blurRadius = 8f,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GlowingText(
+                    text = "SEALED TARGETS (${state.blockedApps.count { it.isBlocked }})",
+                    color = palette.highlight,
+                    glowColor = palette.core,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.8.sp,
+                    blurRadius = 10f
+                )
+                Box(
+                    modifier = Modifier
+                        .border(0.9.dp, palette.highlight.copy(alpha = 0.85f))
+                        .background(palette.core.copy(alpha = 0.18f))
+                        .clickable { onOpenAddDialog() }
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                ) {
+                    GlowingText(
+                        text = "+ ADD APP",
+                        color = palette.filament,
+                        glowColor = palette.core,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.4.sp,
+                        blurRadius = 10f
+                    )
+                }
+            }
         }
 
         items(
@@ -523,8 +749,9 @@ private fun QuestTabContent(
             Box(modifier = Modifier.padding(horizontal = 8.dp)) {
                 BlockedAppRow(
                     app = app,
-                    accentColor = activeAccent,
-                    onToggle = { onToggleApp(app) }
+                    palette = palette,
+                    onToggle = { onToggleApp(app) },
+                    onRemove = if (app.isCustom) { { onRemoveApp(app) } } else null
                 )
             }
         }
@@ -534,7 +761,7 @@ private fun QuestTabContent(
 @Composable
 private fun GrowthTabContent(
     state: FocusUiState,
-    activeAccent: Color,
+    palette: SystemPalette,
     onOpenRankWindow: () -> Unit
 ) {
     val stats = remember(state.playerLevel) { defaultPlayerStats(state.playerLevel) }
@@ -545,17 +772,15 @@ private fun GrowthTabContent(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Main Growth Stats + Clickable Rank Badge
         item(key = "growth_panel") {
-            SystemGlassPanel(accentColor = activeAccent) {
-                SystemHeaderRow(title = "GROWTH", accentColor = activeAccent)
+            SystemGlassPanel(palette = palette) {
+                SystemHeaderRow(title = "GROWTH", palette = palette)
 
-                // Interactive Rank Button opening the Rank System window
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, activeAccent.copy(alpha = 0.85f))
-                        .background(activeAccent.copy(alpha = 0.14f))
+                        .border(1.dp, palette.highlight.copy(alpha = 0.85f))
+                        .background(palette.core.copy(alpha = 0.16f))
                         .clickable { onOpenRankWindow() }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -564,7 +789,8 @@ private fun GrowthTabContent(
                     Column {
                         GlowingText(
                             text = "${state.currentRank.code} • ${state.currentRank.title}",
-                            glowColor = activeAccent,
+                            color = palette.filament,
+                            glowColor = palette.core,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold,
                             blurRadius = 12f
@@ -577,8 +803,8 @@ private fun GrowthTabContent(
                     }
                     GlowingText(
                         text = "VIEW ▶",
-                        color = SystemColors.CoreCyan,
-                        glowColor = activeAccent,
+                        color = palette.highlight,
+                        glowColor = palette.core,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         blurRadius = 10f
@@ -591,42 +817,42 @@ private fun GrowthTabContent(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    MetricBox("STREAK", "${state.streakDays}D", activeAccent)
-                    MetricBox("QUESTS", "${state.completedQuests}", activeAccent)
-                    MetricBox("SEALED", "${state.totalFocusMinutes}m", activeAccent)
+                    MetricBox("STREAK", "${state.streakDays}D", palette)
+                    MetricBox("QUESTS", "${state.completedQuests}", palette)
+                    MetricBox("SEALED", "${state.totalFocusMinutes}m", palette)
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
                 stats.forEach { stat ->
-                    StatProgressRow(stat = stat, accentColor = activeAccent)
+                    StatProgressRow(stat = stat, palette = palette)
                     Spacer(modifier = Modifier.height(10.dp))
                 }
             }
         }
 
-        // 2. Glowing Focus Growth Chart
         item(key = "growth_chart") {
-            SystemGlassPanel(accentColor = activeAccent) {
+            SystemGlassPanel(palette = palette) {
                 GlowingText(
                     text = "WEEKLY FOCUS CURVE",
-                    glowColor = activeAccent,
+                    color = palette.filament,
+                    glowColor = palette.core,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 2.sp,
                     blurRadius = 14f
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                GlowingGrowthChart(points = chartPoints, accentColor = activeAccent)
+                GlowingGrowthChart(points = chartPoints, palette = palette)
             }
         }
 
-        // 3. Achievement Titles for Study Time
         item(key = "titles_panel") {
-            SystemGlassPanel(accentColor = activeAccent) {
+            SystemGlassPanel(palette = palette) {
                 GlowingText(
                     text = "ACHIEVEMENT TITLES",
-                    glowColor = activeAccent,
+                    color = palette.filament,
+                    glowColor = palette.core,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 2.sp,
@@ -637,7 +863,7 @@ private fun GrowthTabContent(
                     AchievementTitleRow(
                         title = title,
                         currentMinutes = state.totalFocusMinutes,
-                        accentColor = activeAccent
+                        palette = palette
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                 }
@@ -649,7 +875,7 @@ private fun GrowthTabContent(
 @Composable
 private fun GlowingGrowthChart(
     points: List<GrowthPoint>,
-    accentColor: Color
+    palette: SystemPalette
 ) {
     val maxVal = (points.maxOfOrNull { it.minutes } ?: 100f).coerceAtLeast(1f)
     val glowPaint = remember {
@@ -672,11 +898,10 @@ private fun GlowingGrowthChart(
             val h = size.height
             val stepX = if (points.size > 1) w / (points.size - 1) else w
 
-            // Subtle holographic gridlines
             for (i in 0..3) {
                 val gy = h * (i / 3f)
                 drawLine(
-                    color = accentColor.copy(alpha = 0.14f),
+                    color = palette.core.copy(alpha = 0.16f),
                     start = Offset(0f, gy),
                     end = Offset(w, gy),
                     strokeWidth = 1.dp.toPx()
@@ -711,35 +936,28 @@ private fun GlowingGrowthChart(
             fillPath.lineTo(coords.last().x, h)
             fillPath.close()
 
-            // Area gradient under curve
             drawPath(
                 path = fillPath,
                 brush = Brush.verticalGradient(
-                    colors = listOf(
-                        accentColor.copy(alpha = 0.34f),
-                        Color.Transparent
-                    )
+                    colors = listOf(palette.core.copy(alpha = 0.36f), Color.Transparent)
                 )
             )
 
-            // Optical neon glow under the curve line
             drawIntoCanvas { canvas ->
-                glowPaint.color = accentColor.toArgb()
+                glowPaint.color = palette.core.toArgb()
                 canvas.nativeCanvas.drawPath(nativePath, glowPaint)
             }
 
-            // Sharp glowing white-cyan curve line
             drawPath(
                 path = linePath,
-                color = SystemColors.PlasmaWhite,
+                color = palette.filament,
                 style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
             )
 
-            // Glowing milestone dots
             coords.forEach { pt ->
-                drawCircle(color = accentColor.copy(alpha = 0.5f), radius = 9.dp.toPx(), center = pt)
-                drawCircle(color = SystemColors.CoreCyan, radius = 4.5.dp.toPx(), center = pt)
-                drawCircle(color = SystemColors.PlasmaWhite, radius = 2.dp.toPx(), center = pt)
+                drawCircle(color = palette.core.copy(alpha = 0.5f), radius = 9.dp.toPx(), center = pt)
+                drawCircle(color = palette.highlight, radius = 4.5.dp.toPx(), center = pt)
+                drawCircle(color = palette.filament, radius = 2.dp.toPx(), center = pt)
             }
         }
 
@@ -763,7 +981,7 @@ private fun GlowingGrowthChart(
 private fun AchievementTitleRow(
     title: AchievementTitle,
     currentMinutes: Int,
-    accentColor: Color
+    palette: SystemPalette
 ) {
     val unlocked = currentMinutes >= title.requirementMinutes
     Row(
@@ -771,9 +989,9 @@ private fun AchievementTitleRow(
             .fillMaxWidth()
             .border(
                 0.8.dp,
-                if (unlocked) accentColor.copy(alpha = 0.78f) else SystemColors.WireframeBorder.copy(alpha = 0.22f)
+                if (unlocked) palette.core.copy(alpha = 0.8f) else SystemColors.WireframeBorder.copy(alpha = 0.22f)
             )
-            .background(if (unlocked) accentColor.copy(alpha = 0.14f) else Color.Transparent)
+            .background(if (unlocked) palette.core.copy(alpha = 0.14f) else Color.Transparent)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -781,8 +999,8 @@ private fun AchievementTitleRow(
         Column(modifier = Modifier.weight(1f)) {
             GlowingText(
                 text = title.name,
-                color = if (unlocked) SystemColors.TextPrimary else SystemColors.TextSecondary,
-                glowColor = if (unlocked) accentColor else Color.Transparent,
+                color = if (unlocked) palette.filament else SystemColors.TextSecondary,
+                glowColor = if (unlocked) palette.core else Color.Transparent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 blurRadius = 10f
@@ -796,7 +1014,7 @@ private fun AchievementTitleRow(
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = if (unlocked) "EARNED" else "${title.requirementMinutes}m",
-            color = if (unlocked) SystemColors.CoreCyan else SystemColors.TextSecondary,
+            color = if (unlocked) palette.highlight else SystemColors.TextSecondary,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.sp
@@ -805,17 +1023,18 @@ private fun AchievementTitleRow(
 }
 
 @Composable
-private fun MetricBox(label: String, value: String, accentColor: Color) {
+private fun MetricBox(label: String, value: String, palette: SystemPalette) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .border(0.8.dp, accentColor.copy(alpha = 0.55f))
-            .background(accentColor.copy(alpha = 0.1f))
+            .border(0.8.dp, palette.core.copy(alpha = 0.55f))
+            .background(palette.core.copy(alpha = 0.12f))
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         GlowingText(
             text = value,
-            glowColor = accentColor,
+            color = palette.filament,
+            glowColor = palette.core,
             fontSize = 18.sp,
             fontWeight = FontWeight.Black,
             fontFamily = FontFamily.Monospace,
@@ -831,7 +1050,7 @@ private fun MetricBox(label: String, value: String, accentColor: Color) {
 }
 
 @Composable
-private fun StatProgressRow(stat: PlayerStat, accentColor: Color) {
+private fun StatProgressRow(stat: PlayerStat, palette: SystemPalette) {
     val animatedProgress by animateFloatAsState(
         targetValue = stat.progress,
         animationSpec = spring(
@@ -848,15 +1067,15 @@ private fun StatProgressRow(stat: PlayerStat, accentColor: Color) {
         ) {
             Text(
                 text = "${stat.code} // ${stat.label.uppercase(Locale.US)}",
-                color = SystemColors.TextPrimary,
+                color = palette.filament,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.2.sp
             )
             GlowingText(
                 text = "${stat.value}",
-                color = SystemColors.CoreCyan,
-                glowColor = accentColor,
+                color = palette.highlight,
+                glowColor = palette.core,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Black,
                 fontFamily = FontFamily.Monospace,
@@ -866,7 +1085,7 @@ private fun StatProgressRow(stat: PlayerStat, accentColor: Color) {
         Spacer(modifier = Modifier.height(4.dp))
         LinearProgressIndicator(
             progress = { animatedProgress },
-            color = SystemColors.CoreCyan,
+            color = palette.highlight,
             trackColor = Color.White.copy(alpha = 0.12f),
             modifier = Modifier
                 .fillMaxWidth()
@@ -876,19 +1095,19 @@ private fun StatProgressRow(stat: PlayerStat, accentColor: Color) {
 }
 
 @Composable
-private fun CreditsTabContent(activeAccent: Color) {
+private fun CreditsTabContent(palette: SystemPalette) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "credits_panel") {
-            SystemGlassPanel(accentColor = activeAccent) {
-                SystemHeaderRow(title = "CREDITS", accentColor = activeAccent)
+            SystemGlassPanel(palette = palette) {
+                SystemHeaderRow(title = "CREDITS", palette = palette)
 
                 CreditRow("SYSTEM", "Arise Focus")
                 CreditRow("VERSION", "v${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE})")
-                CreditRow("UI ENGINE", "Jetpack Compose + Material 3")
+                CreditRow("UI ENGINE", "Compose + Material 3")
                 CreditRow("PHYSICS", "Interactive Spring Engine")
                 CreditRow("OPTICS", "Gaussian Neon + Caustics")
                 CreditRow("PIPELINE", "Termux ARM64 → GitHub CI")
@@ -938,15 +1157,15 @@ private fun CreditRow(label: String, value: String) {
 @Composable
 private fun AriseBottomNavBar(
     selectedTab: AriseTab,
-    accentColor: Color,
+    palette: SystemPalette,
     onSelectTab: (AriseTab) -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp)
-            .border(1.dp, accentColor.copy(alpha = 0.65f))
-            .background(Color(0xE6051123))
+            .border(1.dp, palette.core.copy(alpha = 0.72f))
+            .background(palette.glassTop)
             .padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceEvenly
     ) {
@@ -982,13 +1201,13 @@ private fun AriseBottomNavBar(
                     modifier = Modifier
                         .width(if (isSelected) 38.dp else 0.dp)
                         .height(2.5.dp)
-                        .background(if (isSelected) SystemColors.CoreCyan else Color.Transparent)
+                        .background(if (isSelected) palette.highlight else Color.Transparent)
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 GlowingText(
                     text = tab.title,
-                    color = if (isSelected) SystemColors.TextPrimary else SystemColors.TextSecondary,
-                    glowColor = if (isSelected) accentColor else Color.Transparent,
+                    color = if (isSelected) palette.filament else SystemColors.TextSecondary,
+                    glowColor = if (isSelected) palette.core else Color.Transparent,
                     fontSize = 11.sp,
                     fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
                     letterSpacing = 2.sp,
@@ -1002,7 +1221,7 @@ private fun AriseBottomNavBar(
 @Composable
 private fun AriseSpringButton(
     label: String,
-    accentColor: Color,
+    palette: SystemPalette,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -1024,8 +1243,16 @@ private fun AriseSpringButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .border(1.2.dp, SystemColors.CoreCyan.copy(alpha = 0.9f))
-            .background(accentColor.copy(alpha = if (isPressed) 0.4f else 0.2f))
+            .border(1.2.dp, palette.highlight.copy(alpha = 0.92f))
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        palette.deep.copy(alpha = if (isPressed) 0.55f else 0.34f),
+                        palette.core.copy(alpha = if (isPressed) 0.52f else 0.28f),
+                        palette.deep.copy(alpha = if (isPressed) 0.55f else 0.34f)
+                    )
+                )
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1036,7 +1263,8 @@ private fun AriseSpringButton(
     ) {
         GlowingText(
             text = label,
-            glowColor = accentColor,
+            color = palette.filament,
+            glowColor = palette.core,
             fontSize = 15.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 3.sp,
@@ -1048,13 +1276,14 @@ private fun AriseSpringButton(
 @Composable
 private fun BlockedAppRow(
     app: BlockedApp,
-    accentColor: Color,
-    onToggle: () -> Unit
+    palette: SystemPalette,
+    onToggle: () -> Unit,
+    onRemove: (() -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1f,
+        targetValue = if (isPressed) 0.96f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
@@ -1062,7 +1291,7 @@ private fun BlockedAppRow(
         label = "appRowScale"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (app.isBlocked) accentColor.copy(alpha = 0.85f) else SystemColors.WireframeBorder.copy(alpha = 0.25f),
+        targetValue = if (app.isBlocked) palette.core.copy(alpha = 0.85f) else SystemColors.WireframeBorder.copy(alpha = 0.22f),
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "appRowBorder"
     )
@@ -1074,46 +1303,127 @@ private fun BlockedAppRow(
                 scaleX = scale
                 scaleY = scale
             }
-            .border(1.dp, borderColor)
-            .background(if (app.isBlocked) SystemColors.GlassFillElevated else SystemColors.GlassFill.copy(alpha = 0.55f))
+            .drawBehind {
+                // Beveled HUD corner ticks for a crisp Solo Leveling target-slot look
+                if (app.isBlocked) {
+                    val tick = 9.dp.toPx()
+                    val stroke = 2.dp.toPx()
+                    drawLine(palette.highlight, Offset(0f, 0f), Offset(tick, 0f), stroke)
+                    drawLine(palette.highlight, Offset(0f, 0f), Offset(0f, tick), stroke)
+                    drawLine(palette.highlight, Offset(size.width, size.height), Offset(size.width - tick, size.height), stroke)
+                    drawLine(palette.highlight, Offset(size.width, size.height), Offset(size.width, size.height - tick), stroke)
+                }
+            }
+            .border(0.9.dp, borderColor)
+            .background(
+                if (app.isBlocked) {
+                    Brush.horizontalGradient(
+                        colors = listOf(palette.deep.copy(alpha = 0.32f), palette.glassTop, palette.glassMid)
+                    )
+                } else {
+                    Brush.horizontalGradient(
+                        colors = listOf(Color(0x55061020), Color(0x44040A14))
+                    )
+                }
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onToggle
             )
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column {
-            Text(
-                text = app.label,
-                color = SystemColors.TextPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = app.category.uppercase(Locale.US),
-                color = SystemColors.TextSecondary,
-                fontSize = 10.sp,
-                letterSpacing = 1.5.sp
-            )
-        }
-        Box(
-            modifier = Modifier
-                .border(0.8.dp, borderColor)
-                .background(if (app.isBlocked) accentColor.copy(alpha = 0.24f) else Color.Transparent)
-                .padding(horizontal = 10.dp, vertical = 4.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
         ) {
-            GlowingText(
-                text = if (app.isBlocked) "SEALED" else "OPEN",
-                color = if (app.isBlocked) SystemColors.TextPrimary else SystemColors.TextSecondary,
-                glowColor = if (app.isBlocked) accentColor else Color.Transparent,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.5.sp,
-                blurRadius = 8f
-            )
+            // Left beveled energy sigil badge
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .border(
+                        1.dp,
+                        if (app.isBlocked) palette.highlight.copy(alpha = 0.9f) else SystemColors.WireframeBorder.copy(alpha = 0.25f)
+                    )
+                    .background(if (app.isBlocked) palette.core.copy(alpha = 0.22f) else Color.Transparent),
+                contentAlignment = Alignment.Center
+            ) {
+                GlowingText(
+                    text = app.label.take(1).uppercase(Locale.US),
+                    color = if (app.isBlocked) palette.filament else SystemColors.TextSecondary,
+                    glowColor = if (app.isBlocked) palette.core else Color.Transparent,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Black,
+                    blurRadius = 10f
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                GlowingText(
+                    text = app.label,
+                    color = if (app.isBlocked) palette.filament else SystemColors.TextSecondary,
+                    glowColor = if (app.isBlocked) palette.core.copy(alpha = 0.6f) else Color.Transparent,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    blurRadius = 8f
+                )
+                Text(
+                    text = if (app.isCustom) "${app.category.uppercase(Locale.US)} • CUSTOM" else app.category.uppercase(Locale.US),
+                    color = SystemColors.TextSecondary,
+                    fontSize = 9.sp,
+                    letterSpacing = 1.4.sp
+                )
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Status pill with glowing dot
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .border(0.8.dp, if (app.isBlocked) palette.highlight.copy(alpha = 0.85f) else SystemColors.WireframeBorder.copy(alpha = 0.25f))
+                    .background(if (app.isBlocked) palette.core.copy(alpha = 0.26f) else Color.Transparent)
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .background(
+                            if (app.isBlocked) palette.highlight else SystemColors.TextSecondary.copy(alpha = 0.45f),
+                            CircleShape
+                        )
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                GlowingText(
+                    text = if (app.isBlocked) "SEALED" else "OPEN",
+                    color = if (app.isBlocked) palette.filament else SystemColors.TextSecondary,
+                    glowColor = if (app.isBlocked) palette.core else Color.Transparent,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.3.sp,
+                    blurRadius = 8f
+                )
+            }
+
+            if (onRemove != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .border(0.8.dp, SystemColors.PenaltyRed.copy(alpha = 0.65f))
+                        .clickable { onRemove() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "×",
+                        color = SystemColors.PenaltyRed,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
     }
 }

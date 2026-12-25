@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arise.focus.ui.theme.SystemColors
+import com.arise.focus.ui.theme.SystemPalette
 import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.sin
@@ -146,15 +147,17 @@ fun GlowingText(
 @Composable
 fun SystemGlassPanel(
     modifier: Modifier = Modifier,
-    accentColor: Color = SystemColors.ElectricBlue,
+    palette: SystemPalette,
     enableSpringTilt: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val animatedAccent by animateColorAsState(
-        targetValue = accentColor,
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
-        label = "systemAccentColor"
-    )
+    val animDeep by animateColorAsState(palette.deep, spring(stiffness = Spring.StiffnessLow), label = "palDeep")
+    val animCore by animateColorAsState(palette.core, spring(stiffness = Spring.StiffnessLow), label = "palCore")
+    val animHighlight by animateColorAsState(palette.highlight, spring(stiffness = Spring.StiffnessLow), label = "palHi")
+    val animFilament by animateColorAsState(palette.filament, spring(stiffness = Spring.StiffnessLow), label = "palFil")
+    val animGlassTop by animateColorAsState(palette.glassTop, spring(stiffness = Spring.StiffnessLow), label = "palGT")
+    val animGlassMid by animateColorAsState(palette.glassMid, spring(stiffness = Spring.StiffnessLow), label = "palGM")
+    val animGlassBot by animateColorAsState(palette.glassBottom, spring(stiffness = Spring.StiffnessLow), label = "palGB")
 
     val infinite = rememberInfiniteTransition(label = "animePlasmaEngine")
     val causticTime by infinite.animateFloat(
@@ -185,15 +188,13 @@ fun SystemGlassPanel(
         label = "railPulse"
     )
 
-    // Independent stochastic glitch states for LEFT and RIGHT rails
     var leftGlitch by remember { mutableStateOf(SideGlitchState()) }
     var rightGlitch by remember { mutableStateOf(SideGlitchState()) }
 
     LaunchedEffect(Unit) {
         while (true) {
             delay(Random.nextLong(180L, 1650L))
-            val burstFrames = Random.nextInt(1, 4)
-            repeat(burstFrames) {
+            repeat(Random.nextInt(1, 4)) {
                 leftGlitch = randomGlitchBurst()
                 delay(Random.nextLong(35L, 110L))
             }
@@ -202,11 +203,10 @@ fun SystemGlassPanel(
     }
 
     LaunchedEffect(Unit) {
-        delay(Random.nextLong(90L, 700L)) // Desync start from left rail
+        delay(Random.nextLong(90L, 700L))
         while (true) {
             delay(Random.nextLong(220L, 1800L))
-            val burstFrames = Random.nextInt(1, 4)
-            repeat(burstFrames) {
+            repeat(Random.nextInt(1, 4)) {
                 rightGlitch = randomGlitchBurst()
                 delay(Random.nextLong(30L, 105L))
             }
@@ -298,18 +298,14 @@ fun SystemGlassPanel(
                     val w = size.width
                     val h = size.height
 
-                    // 1. Dark sapphire holographic glass core
+                    // 1. Unified themed holographic glass interior
                     drawRect(
                         brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xCC06162E),
-                                Color(0xBF030C1A),
-                                Color(0xCC051329)
-                            )
+                            colors = listOf(animGlassTop, animGlassMid, animGlassBot)
                         )
                     )
 
-                    // 2. Animated water/plasma caustics inside the glass window
+                    // 2. Animated energy caustics (matches active blue/purple/red palette!)
                     val causticPoolA = Offset(
                         x = w * (0.3f + 0.18f * sin(causticTime)),
                         y = h * (0.28f + 0.12f * cos(causticTime * 0.8f))
@@ -321,8 +317,8 @@ fun SystemGlassPanel(
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                animatedAccent.copy(alpha = 0.22f * pulse),
-                                animatedAccent.copy(alpha = 0.06f),
+                                animCore.copy(alpha = 0.24f * pulse),
+                                animDeep.copy(alpha = 0.08f),
                                 Color.Transparent
                             ),
                             center = causticPoolA,
@@ -335,7 +331,7 @@ fun SystemGlassPanel(
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                SystemColors.CoreCyan.copy(alpha = 0.16f * pulse),
+                                animHighlight.copy(alpha = 0.18f * pulse),
                                 Color.Transparent
                             ),
                             center = causticPoolB,
@@ -359,17 +355,17 @@ fun SystemGlassPanel(
                         }
                         drawPath(
                             path = path,
-                            color = animatedAccent.copy(alpha = 0.09f * pulse),
+                            color = animHighlight.copy(alpha = 0.09f * pulse),
                             style = Stroke(width = 1.6.dp.toPx()),
                             blendMode = BlendMode.Plus
                         )
                     }
 
-                    // 3. Gaussian Neon Plasma Rails (Top & Bottom)
+                    // 3. Gaussian Neon Plasma Rails (100% palette-matched!)
                     fun drawAnimePlasmaRail(yTop: Float, flowProgress: Float) {
                         drawIntoCanvas { canvas ->
                             val nc = canvas.nativeCanvas
-                            glowPaintOuter.color = animatedAccent.copy(alpha = 0.58f * pulse).toArgb()
+                            glowPaintOuter.color = animCore.copy(alpha = 0.62f * pulse).toArgb()
                             nc.drawRoundRect(
                                 -overhang + 4f,
                                 yTop - 4f,
@@ -379,7 +375,7 @@ fun SystemGlassPanel(
                                 10f,
                                 glowPaintOuter
                             )
-                            glowPaintMid.color = animatedAccent.copy(alpha = 0.92f).toArgb()
+                            glowPaintMid.color = animCore.copy(alpha = 0.94f).toArgb()
                             nc.drawRoundRect(
                                 -overhang,
                                 yTop,
@@ -405,13 +401,7 @@ fun SystemGlassPanel(
                         drawPath(
                             path = bar,
                             brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color(0xFF0055FF),
-                                    animatedAccent,
-                                    Color(0xFF3CE5FF),
-                                    animatedAccent,
-                                    Color(0xFF0055FF)
-                                )
+                                colors = listOf(animDeep, animCore, animHighlight, animCore, animDeep)
                             )
                         )
 
@@ -421,9 +411,9 @@ fun SystemGlassPanel(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    SystemColors.CoreCyan.copy(alpha = 0.85f),
-                                    SystemColors.PlasmaWhite,
-                                    SystemColors.CoreCyan.copy(alpha = 0.85f),
+                                    animHighlight.copy(alpha = 0.85f),
+                                    animFilament,
+                                    animHighlight.copy(alpha = 0.85f),
                                     Color.Transparent
                                 ),
                                 startX = surgeX - surgeW * 0.5f,
@@ -435,7 +425,7 @@ fun SystemGlassPanel(
                         )
 
                         drawLine(
-                            color = SystemColors.PlasmaWhite.copy(alpha = 0.92f),
+                            color = animFilament.copy(alpha = 0.94f),
                             start = Offset(-overhang + 8.dp.toPx(), yTop + railH * 0.45f),
                             end = Offset(w + overhang - 8.dp.toPx(), yTop + railH * 0.45f),
                             strokeWidth = 1.4.dp.toPx()
@@ -445,7 +435,7 @@ fun SystemGlassPanel(
                     drawAnimePlasmaRail(yTop = 0f, flowProgress = railFlow)
                     drawAnimePlasmaRail(yTop = h - railH, flowProgress = 1f - railFlow)
 
-                    // 4. Independent Stochastic Glitched Side Rails
+                    // 4. Independent Stochastic Glitched Side Rails (100% palette-matched!)
                     fun drawSideRail(isLeft: Boolean, glitch: SideGlitchState) {
                         val edgeX = if (isLeft) 0f else w
                         val dir = if (isLeft) 1f else -1f
@@ -470,7 +460,7 @@ fun SystemGlassPanel(
                         }
 
                         drawIntoCanvas { canvas ->
-                            railStrokeGlow.color = animatedAccent.copy(alpha = 0.72f * pulse).toArgb()
+                            railStrokeGlow.color = animCore.copy(alpha = 0.78f * pulse).toArgb()
                             canvas.nativeCanvas.drawPath(
                                 android.graphics.Path().apply {
                                     moveTo(edgeX, railH)
@@ -490,14 +480,13 @@ fun SystemGlassPanel(
 
                         drawPath(
                             path = contour,
-                            color = SystemColors.CoreCyan.copy(alpha = 0.95f),
+                            color = animHighlight.copy(alpha = 0.96f),
                             style = Stroke(width = 1.6.dp.toPx())
                         )
 
-                        // Draw random detached glitch shards for this side only
                         glitch.shards.forEach { shard ->
                             drawRect(
-                                color = if (shard.isWhiteFlash) SystemColors.PlasmaWhite else animatedAccent,
+                                color = if (shard.isWhiteFlash) animFilament else animCore,
                                 alpha = shard.alpha,
                                 topLeft = Offset(
                                     x = edgeX + dir * shard.xOffsetDp.dp.toPx() - shard.widthDp.dp.toPx() * 0.5f,
@@ -518,8 +507,8 @@ fun SystemGlassPanel(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(0.85.dp, SystemColors.WireframeBorder.copy(alpha = 0.85f))
-                .background(Color(0x22041225))
+                .border(0.85.dp, animFilament.copy(alpha = 0.72f))
+                .background(animDeep.copy(alpha = 0.16f))
                 .padding(16.dp),
             content = content
         )
@@ -529,7 +518,7 @@ fun SystemGlassPanel(
 @Composable
 fun SystemHeaderRow(
     title: String,
-    accentColor: Color
+    palette: SystemPalette
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -539,13 +528,14 @@ fun SystemHeaderRow(
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .border(1.2.dp, SystemColors.WireframeBorder, CircleShape)
-                .background(accentColor.copy(alpha = 0.18f), CircleShape),
+                .border(1.2.dp, palette.filament.copy(alpha = 0.85f), CircleShape)
+                .background(palette.core.copy(alpha = 0.2f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             GlowingText(
                 text = "!",
-                glowColor = accentColor,
+                color = palette.filament,
+                glowColor = palette.core,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold,
                 blurRadius = 14f
@@ -554,13 +544,14 @@ fun SystemHeaderRow(
         Spacer(modifier = Modifier.width(12.dp))
         Box(
             modifier = Modifier
-                .border(1.dp, SystemColors.WireframeBorder)
-                .background(accentColor.copy(alpha = 0.14f))
+                .border(1.dp, palette.filament.copy(alpha = 0.85f))
+                .background(palette.core.copy(alpha = 0.16f))
                 .padding(horizontal = 20.dp, vertical = 6.dp)
         ) {
             GlowingText(
                 text = title,
-                glowColor = accentColor,
+                color = palette.filament,
+                glowColor = palette.core,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.8.sp,

@@ -16,7 +16,8 @@ data class BlockedApp(
     val packageName: String,
     val label: String,
     val category: String,
-    val isBlocked: Boolean = true
+    val isBlocked: Boolean = true,
+    val isCustom: Boolean = false
 )
 
 data class PlayerStat(
@@ -55,6 +56,7 @@ data class FocusUiState(
     val selectedMinutes: Int = 25,
     val remainingSeconds: Int = 25 * 60,
     val showRankWindow: Boolean = false,
+    val showAddAppDialog: Boolean = false,
     val blockedApps: List<BlockedApp> = defaultBlockedApps(),
     val interceptedAppName: String? = null
 ) {
@@ -82,6 +84,15 @@ val achievementTitles = listOf(
     AchievementTitle("Shadow Strategist", 720, "Accumulate 12 hours of study"),
     AchievementTitle("Domain Master", 1500, "Accumulate 25 hours of study"),
     AchievementTitle("Monarch of Focus", 3000, "Accumulate 50 hours of study")
+)
+
+val quickAddPresets = listOf(
+    BlockedApp("com.discord", "Discord", "Chat", isCustom = true),
+    BlockedApp("com.snapchat.android", "Snapchat", "Social", isCustom = true),
+    BlockedApp("com.whatsapp", "WhatsApp", "Chat", isCustom = true),
+    BlockedApp("com.netflix.mediaclient", "Netflix", "Video", isCustom = true),
+    BlockedApp("org.telegram.messenger", "Telegram", "Chat", isCustom = true),
+    BlockedApp("com.android.chrome", "Chrome", "Browser", isCustom = true)
 )
 
 fun defaultGrowthHistory(): List<GrowthPoint> = listOf(
