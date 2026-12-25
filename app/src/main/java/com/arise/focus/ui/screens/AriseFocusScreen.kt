@@ -8,6 +8,7 @@ import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -120,6 +121,10 @@ import com.arise.focus.ui.theme.paletteForMode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+
+private val SovereignGoldCore = Color(0xFFFFD700)
+private val SovereignGoldFilament = Color(0xFFFFF4B8)
+private val SovereignGoldGlow = Color(0xFFFF9E00)
 
 private fun setDndQuietMode(context: Context, enable: Boolean) {
     try {
@@ -370,10 +375,15 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
         )
     }
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(if (state.mode == SystemMode.ARISE_ACTIVE) Color.Black else SystemColors.VoidBlack)
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(SystemColors.VoidBlack)
+            .background(if (state.mode == SystemMode.ARISE_ACTIVE) Color.Black else SystemColors.VoidBlack)
             .drawBehind {
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -413,10 +423,11 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column {
+                val isLevel100Plus = state.playerLevel >= 100
                 GlowingText(
                     text = "${playerName.uppercase(Locale.US)} // ${state.rankLabel}",
-                    color = palette.highlight,
-                    glowColor = palette.core,
+                    color = if (isLevel100Plus) SovereignGoldFilament else palette.highlight,
+                    glowColor = if (isLevel100Plus) SovereignGoldGlow else palette.core,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 2.sp,
@@ -424,8 +435,8 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                 )
                 GlowingText(
                     text = "LEVEL ${state.playerLevel}",
-                    color = palette.filament,
-                    glowColor = palette.core,
+                    color = if (isLevel100Plus) SovereignGoldCore else palette.filament,
+                    glowColor = if (isLevel100Plus) SovereignGoldGlow else palette.core,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold,
                     blurRadius = 14f
@@ -623,6 +634,80 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
             }
         )
         }
+    }
+
+    // Pure-black single-button Monarch Focus Chamber when ARISE_ACTIVE
+    AnimatedVisibility(
+        visible = state.mode == SystemMode.ARISE_ACTIVE,
+        enter = fadeIn(tween(260)) + scaleIn(
+            initialScale = 0.90f,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 220f)
+        ),
+        exit = fadeOut(tween(220)) + scaleOut(targetScale = 0.92f)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            contentAlignment = Alignment.Center
+        ) {
+            SystemGlassPanel(
+                palette = paletteForMode(SystemMode.ARISE_ACTIVE),
+                animationSpeed = animSpeed,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    GlowingText(
+                        text = if (state.playerLevel >= 100) "MONARCH // LV.${state.playerLevel}" else "SHADOW LOCK",
+                        color = if (state.playerLevel >= 100) SovereignGoldFilament else paletteForMode(SystemMode.ARISE_ACTIVE).filament,
+                        glowColor = if (state.playerLevel >= 100) SovereignGoldGlow else paletteForMode(SystemMode.ARISE_ACTIVE).core,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 2.6.sp,
+                        blurRadius = 18f,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                    GlowingClockRing(
+                        clockMode = state.clockMode,
+                        remainingSeconds = state.remainingSeconds,
+                        totalSeconds = state.selectedMinutes * 60,
+                        elapsedStopwatchSeconds = state.elapsedStopwatchSeconds,
+                        isActive = true,
+                        palette = paletteForMode(SystemMode.ARISE_ACTIVE)
+                    )
+                    Spacer(modifier = Modifier.height(24.dp))
+                    AriseSpringButton(
+                        label = "RELEASE LOCK",
+                        palette = paletteForMode(SystemMode.ARISE_ACTIVE),
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            FocusBlockPrefs.setActive(
+                                context,
+                                false,
+                                state.sealedPackages,
+                                state.strictLockEnabled
+                            )
+                            setDndQuietMode(context, false)
+                            toggleScreenPin(context, false)
+                            if (state.clockMode == ClockMode.STOPWATCH && state.elapsedStopwatchSeconds >= 60) {
+                                recordSessionMinutes(state.elapsedStopwatchSeconds / 60)
+                            }
+                            state = state.copy(
+                                mode = SystemMode.STANDBY,
+                                remainingSeconds = state.selectedMinutes * 60,
+                                elapsedStopwatchSeconds = 0
+                            )
+                        }
+                    )
+                }
+            }
+        }
+    }
     }
 }
 
