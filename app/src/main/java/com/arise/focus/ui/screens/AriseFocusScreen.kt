@@ -70,6 +70,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import com.arise.focus.service.PenaltyEvent
+import com.arise.focus.service.SessionSafetyManager
+import com.arise.focus.ui.components.LowBatteryExitDialog
+import com.arise.focus.ui.components.LowBatteryInlineBadge
+import com.arise.focus.ui.components.PenaltyViolationDialog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -219,7 +224,57 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
         deep = animateColorAsState(rawPalette.deep, spring(stiffness = Spring.StiffnessLow), label = "scDeep").value,
         core = animateColorAsState(rawPalette.core, spring(stiffness = Spring.StiffnessLow), label = "scCore").value,
         highlight = animateColorAsState(rawPalette.highlight, spring(stiffness = Spring.StiffnessLow), label = "scHi").value,
-        filament = animateColorAsState(rawPalette.filament, spring(stiffness = Spring.StiffnessLow), label = "scFil").value,
+        filament = animateColorAsState(rawPalette.filament, spring(stiffness = Spring.StiffnessLow)
+
+    // --- Low-Battery Safe Exit & Force-Restart / Reboot Penalty ---
+    var batteryState by remember { mutableStateOf(SessionSafetyManager.readBatterySnapshot(context)) }
+    var showLowBatteryExitDialog by remember { mutableStateOf(false) }
+    var pendingPenalty by remember { mutableStateOf<PenaltyEvent?>(null) }
+
+    LaunchedEffect(Unit) {
+        val event = SessionSafetyManager.checkAndApplyInterruptedPenalty(context)
+        if (event != null) {
+            val newTotal = FocusBlockPrefs.getTotalMinutes(context)
+            val newLevel = FocusBlockPrefs.getLevel(context)
+            val newStreak = FocusBlockPrefs.getStreak(context)
+            state = state.copy(
+                mode = SystemMode.PENALTY,
+                totalFocusMinutes = newTotal,
+                playerLevel = newLevel,
+                streakDays = newStreak,
+                xpProgress = ((newTotal % 60) / 60f).coerceIn(0f, 1f)
+            )
+            pendingPenalty = event
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+
+    DisposableEffect(context) {
+        val receiver = SessionSafetyManager.registerBatteryReceiver(context) { snapshot ->
+            batteryState = snapshot
+        }
+        onDispose {
+            try { context.unregisterReceiver(receiver) } catch (_: Exception) {}
+        }
+    }
+
+    LaunchedEffect(state.mode, batteryState) {
+        if (state.mode == SystemMode.ARISE_ACTIVE && batteryState.isCriticalLow) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            SessionSafetyManager.markSessionEndedCleanly(context)
+            SessionSafetyManager.markSessionEndedCleanly(context)
+FocusBlockPrefs.setActive(context, false, state.sealedPackages, state.strictLockEnabled)
+            setDndQuietMode(context, false)
+            toggleScreenPin(context, false)
+            state = state.copy(
+                mode = SystemMode.STANDBY,
+                remainingSeconds = state.selectedMinutes * 60,
+                elapsedStopwatchSeconds = 0
+            )
+            showLowBatteryExitDialog = true
+        }
+    }
+, label = "scFil").value,
         glassTop = animateColorAsState(rawPalette.glassTop, spring(stiffness = Spring.StiffnessLow), label = "scGT").value,
         glassMid = animateColorAsState(rawPalette.glassMid, spring(stiffness = Spring.StiffnessLow), label = "scGM").value,
         glassBottom = animateColorAsState(rawPalette.glassBottom, spring(stiffness = Spring.StiffnessLow), label = "scGB").value
@@ -387,6 +442,23 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
         )
     }
 
+    if (showLowBatteryExitDialog) {
+        LowBatteryExitDialog(
+            batteryPercent = batteryState.percent,
+            onDismiss = { showLowBatteryExitDialog = false }
+        )
+    }
+
+    pendingPenalty?.let { event ->
+        PenaltyViolationDialog(
+            event = event,
+            onAccept = {
+                pendingPenalty = null
+                state = state.copy(mode = SystemMode.STANDBY)
+            }
+        )
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -546,11 +618,13 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                                         )
                                         setDndQuietMode(context, true)
                                         if (state.strictLockEnabled) toggleScreenPin(context, true)
+                                        SessionSafetyManager.markSessionStarted(context, state.clockMode.name)
                                         state = state.copy(mode = SystemMode.ARISE_ACTIVE)
                                     }
                                 }
                                 SystemMode.ARISE_ACTIVE -> {
-                                    FocusBlockPrefs.setActive(
+                                    SessionSafetyManager.markSessionEndedCleanly(context)
+FocusBlockPrefs.setActive(
                                         context,
                                         false,
                                         state.sealedPackages,
@@ -692,13 +766,18 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                         isActive = true,
                         palette = paletteForMode(SystemMode.ARISE_ACTIVE)
                     )
+                    if (batteryState.isWarningLow) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        LowBatteryInlineBadge(batteryPercent = batteryState.percent)
+                    }
                     Spacer(modifier = Modifier.height(24.dp))
                     AriseSpringButton(
                         label = "RELEASE LOCK",
                         palette = paletteForMode(SystemMode.ARISE_ACTIVE),
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            FocusBlockPrefs.setActive(
+                            SessionSafetyManager.markSessionEndedCleanly(context)
+FocusBlockPrefs.setActive(
                                 context,
                                 false,
                                 state.sealedPackages,
