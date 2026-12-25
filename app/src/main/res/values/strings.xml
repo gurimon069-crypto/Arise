@@ -1,3 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SYSTEM: ARISE</string>
+    <string name="app_name">Arise Focus</string>
+    <string name="accessibility_desc">Monitors foreground app launches to seal distraction apps while an Arise focus quest is active.</string>
 </resources>

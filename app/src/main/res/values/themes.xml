@@ -1,7 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.SystemArise" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#02050D</item>
-        <item name="android:statusBarColor">#02050D</item>
-        <item name="android:navigationBarColor">#02050D</item>
-    </style>
+    <style name="Theme.AriseFocus" parent="android:Theme.Material.NoActionBar" />
 </resources>
