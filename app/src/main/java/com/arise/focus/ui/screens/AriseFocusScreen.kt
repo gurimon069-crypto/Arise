@@ -29,6 +29,12 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -122,6 +128,9 @@ import com.arise.focus.ui.theme.SystemPalette
 import com.arise.focus.ui.theme.paletteForMode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import java.util.Locale
 
 private val SovereignGoldCore = Color(0xFFFFD700)
@@ -972,15 +981,42 @@ private fun GlowingClockRing(
     isActive: Boolean,
     palette: SystemPalette
 ) {
-    val infinite = rememberInfiniteTransition(label = "ringOrbit")
+    val infinite = rememberInfiniteTransition(label = "manaCoreDial")
     val orbitAngle by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4000, easing = LinearEasing),
+            animation = tween(durationMillis = if (isActive) 6500 else 14000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "orbitAngle"
+    )
+    val counterOrbit by infinite.animateFloat(
+        initialValue = 360f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (isActive) 11000 else 22000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "counterOrbit"
+    )
+    val shimmerSweep by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmerSweep"
+    )
+    val breathPulse by infinite.animateFloat(
+        initialValue = 0.72f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "breathPulse"
     )
 
     val sweepFraction = if (clockMode == ClockMode.TIMER) {
@@ -1007,21 +1043,73 @@ private fun GlowingClockRing(
         AndroidPaint().apply {
             isAntiAlias = true
             style = AndroidPaint.Style.STROKE
-            strokeWidth = 10f
+            strokeWidth = 11f
             strokeCap = AndroidPaint.Cap.ROUND
-            maskFilter = BlurMaskFilter(18f, BlurMaskFilter.Blur.NORMAL)
+            maskFilter = BlurMaskFilter(20f, BlurMaskFilter.Blur.NORMAL)
         }
     }
 
     Box(
-        modifier = Modifier.size(182.dp),
+        modifier = Modifier.size(204.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val pad = 12.dp.toPx()
-            val arcSize = Size(size.width - pad * 2, size.height - pad * 2)
-            val topLeft = Offset(pad, pad)
+            val center = Offset(size.width * 0.5f, size.height * 0.5f)
+            val outerR = size.minDimension * 0.48f
+            val mainPad = 20.dp.toPx()
+            val arcSize = Size(size.width - mainPad * 2, size.height - mainPad * 2)
+            val topLeft = Offset(mainPad, mainPad)
+            val mainR = arcSize.width * 0.5f
 
+            // 1. Breathing mana-core ambient glow behind digits
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        palette.core.copy(alpha = (if (isActive) 0.30f else 0.16f) * breathPulse),
+                        palette.deep.copy(alpha = 0.08f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = outerR
+                ),
+                center = center,
+                radius = outerR
+            )
+
+            // 2. Counter-rotating outer precision tick dial (36 ticks)
+            val tickCount = 36
+            for (i in 0 until tickCount) {
+                val deg = counterOrbit + i * (360f / tickCount)
+                val rad = deg * (PI.toFloat() / 180f)
+                val isMajor = i % 3 == 0
+                val innerLen = if (isMajor) outerR - 6.dp.toPx() else outerR - 3.dp.toPx()
+                val startPt = Offset(center.x + cos(rad) * innerLen, center.y + sin(rad) * innerLen)
+                val endPt = Offset(center.x + cos(rad) * outerR, center.y + sin(rad) * outerR)
+                drawLine(
+                    color = if (isMajor) palette.highlight.copy(alpha = 0.65f * breathPulse)
+                    else palette.core.copy(alpha = 0.28f),
+                    start = startPt,
+                    end = endPt,
+                    strokeWidth = if (isMajor) 1.5.dp.toPx() else 0.9.dp.toPx()
+                )
+            }
+
+            // 3. Three rotating orbital HUD bracket arcs outside main ring
+            val bracketPad = 10.dp.toPx()
+            val bracketSize = Size(size.width - bracketPad * 2, size.height - bracketPad * 2)
+            for (k in 0..2) {
+                drawArc(
+                    color = palette.highlight.copy(alpha = 0.42f * breathPulse),
+                    startAngle = orbitAngle + k * 120f,
+                    sweepAngle = 48f,
+                    useCenter = false,
+                    topLeft = Offset(bracketPad, bracketPad),
+                    size = bracketSize,
+                    style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+
+            // 4. Main dial background track
             drawArc(
                 color = palette.core.copy(alpha = 0.16f),
                 startAngle = 0f,
@@ -1029,8 +1117,23 @@ private fun GlowingClockRing(
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,
-                style = Stroke(width = 4.dp.toPx())
+                style = Stroke(width = 4.5.dp.toPx())
             )
+
+            // 5. Continuous subtle shimmering inner energy wave
+            if (isActive) {
+                val innerPad = 30.dp.toPx()
+                val innerSize = Size(size.width - innerPad * 2, size.height - innerPad * 2)
+                drawArc(
+                    color = palette.highlight.copy(alpha = 0.45f),
+                    startAngle = shimmerSweep,
+                    sweepAngle = 72f,
+                    useCenter = false,
+                    topLeft = Offset(innerPad, innerPad),
+                    size = innerSize,
+                    style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
 
             val startAngle = if (clockMode == ClockMode.STOPWATCH && isActive) {
                 orbitAngle - 90f
@@ -1038,8 +1141,9 @@ private fun GlowingClockRing(
                 -90f
             }
 
+            // 6. Optical neon Gaussian glow under the main progress arc
             drawIntoCanvas { canvas ->
-                glowPaint.color = palette.core.toArgb()
+                glowPaint.color = palette.core.copy(alpha = 0.9f * breathPulse).toArgb()
                 canvas.nativeCanvas.drawArc(
                     topLeft.x,
                     topLeft.y,
@@ -1052,6 +1156,7 @@ private fun GlowingClockRing(
                 )
             }
 
+            // 7. Sharp glowing plasma arc
             drawArc(
                 brush = Brush.sweepGradient(
                     colors = listOf(palette.deep, palette.core, palette.highlight, palette.filament)
@@ -1061,8 +1166,22 @@ private fun GlowingClockRing(
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,
-                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round)
             )
+
+            // 8. Luminous leading comet flare spark riding the arc tip
+            val tipRad = (startAngle + animatedSweep) * (PI.toFloat() / 180f)
+            val tipPos = Offset(center.x + cos(tipRad) * mainR, center.y + sin(tipRad) * mainR)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(palette.filament, palette.highlight.copy(alpha = 0.7f), Color.Transparent),
+                    center = tipPos,
+                    radius = 12.dp.toPx() * breathPulse
+                ),
+                center = tipPos,
+                radius = 12.dp.toPx() * breathPulse
+            )
+            drawCircle(color = palette.filament, radius = 3.dp.toPx(), center = tipPos)
         }
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1081,7 +1200,53 @@ private fun GlowingClockRing(
                 fontWeight = FontWeight.Black,
                 fontFamily = FontFamily.Monospace,
                 letterSpacing = 2.sp,
-                blurRadius = 20f
+                blurRadius = 22f * breathPulse
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppIconBadge(
+    packageName: String,
+    label: String,
+    palette: SystemPalette,
+    sizeDp: Int = 38
+) {
+    val context = LocalContext.current
+    val iconBitmap: ImageBitmap? = remember(packageName) {
+        try {
+            val drawable = context.packageManager.getApplicationIcon(packageName)
+            drawable.toBitmap(width = 96, height = 96).asImageBitmap()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .size(sizeDp.dp)
+            .border(0.9.dp, palette.highlight.copy(alpha = 0.72f))
+            .background(Color(0xCC040D1C))
+            .padding(4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (iconBitmap != null) {
+            Image(
+                bitmap = iconBitmap,
+                contentDescription = label,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            GlowingText(
+                text = label.take(1).uppercase(Locale.US),
+                color = palette.filament,
+                glowColor = palette.core,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Black,
+                blurRadius = 8f,
+                maxLines = 1
             )
         }
     }
@@ -1104,75 +1269,114 @@ private fun InstalledAppPickerDialog(
     }
 
     Dialog(onDismissRequest = onDismiss) {
-        SystemGlassPanel(palette = palette, enableSpringTilt = false) {
-            SystemHeaderRow(title = "INSTALLED APPS", palette = palette)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xEA020712))
+        ) {
+            SystemGlassPanel(palette = palette, enableSpringTilt = false) {
+                SystemHeaderRow(title = "INSTALLED APPS", palette = palette)
 
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text("Search installed apps", fontSize = 12.sp) },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = palette.highlight,
-                    unfocusedBorderColor = palette.core.copy(alpha = 0.45f),
-                    focusedTextColor = SystemColors.TextPrimary,
-                    unfocusedTextColor = SystemColors.TextPrimary,
-                    focusedLabelColor = palette.highlight,
-                    unfocusedLabelColor = SystemColors.TextSecondary,
-                    cursorColor = palette.highlight
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Search installed apps", fontSize = 12.sp) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.highlight,
+                        unfocusedBorderColor = palette.core.copy(alpha = 0.45f),
+                        focusedTextColor = SystemColors.TextPrimary,
+                        unfocusedTextColor = SystemColors.TextPrimary,
+                        focusedLabelColor = palette.highlight,
+                        unfocusedLabelColor = SystemColors.TextSecondary,
+                        cursorColor = palette.highlight
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(10.dp))
 
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 310.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(filtered, key = { it.packageName }) { app ->
-                    val isSealed = sealedPackages.contains(app.packageName)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(
-                                0.8.dp,
-                                if (isSealed) palette.highlight else SystemColors.WireframeBorder.copy(alpha = 0.25f)
-                            )
-                            .background(if (isSealed) palette.core.copy(alpha = 0.2f) else Color.Transparent)
-                            .clickable { onToggleSeal(app) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = app.label,
-                                color = palette.filament,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = app.packageName,
-                                color = SystemColors.TextSecondary,
-                                fontSize = 9.sp
-                            )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 330.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(filtered, key = { it.packageName }) { app ->
+                        val isSealed = sealedPackages.contains(app.packageName)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    0.85.dp,
+                                    if (isSealed) palette.highlight else SystemColors.WireframeBorder.copy(alpha = 0.28f)
+                                )
+                                .background(
+                                    if (isSealed) palette.core.copy(alpha = 0.22f)
+                                    else Color(0x99061224)
+                                )
+                                .clickable { onToggleSeal(app) }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 10.dp)
+                            ) {
+                                AppIconBadge(
+                                    packageName = app.packageName,
+                                    label = app.label,
+                                    palette = palette,
+                                    sizeDp = 36
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = app.label,
+                                        color = palette.filament,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = app.packageName,
+                                        color = SystemColors.TextSecondary,
+                                        fontSize = 9.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .border(
+                                        0.8.dp,
+                                        if (isSealed) palette.highlight else palette.core.copy(alpha = 0.45f)
+                                    )
+                                    .background(if (isSealed) palette.core.copy(alpha = 0.28f) else Color.Transparent)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                GlowingText(
+                                    text = if (isSealed) "SEALED" else "+ SEAL",
+                                    color = if (isSealed) palette.filament else palette.highlight,
+                                    glowColor = if (isSealed) palette.core else Color.Transparent,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp,
+                                    blurRadius = 8f,
+                                    maxLines = 1
+                                )
+                            }
                         }
-                        GlowingText(
-                            text = if (isSealed) "SEALED" else "+ SEAL",
-                            color = if (isSealed) palette.highlight else SystemColors.TextSecondary,
-                            glowColor = if (isSealed) palette.core else Color.Transparent,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            blurRadius = 8f
-                        )
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
-            AriseSpringButton(label = "DONE", palette = palette, onClick = onDismiss)
+                Spacer(modifier = Modifier.height(12.dp))
+                AriseSpringButton(label = "DONE", palette = palette, onClick = onDismiss)
+            }
         }
     }
 }
@@ -1603,22 +1807,12 @@ private fun SealedInstalledAppCard(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .border(1.dp, palette.highlight.copy(alpha = 0.9f))
-                    .background(palette.core.copy(alpha = 0.22f)),
-                contentAlignment = Alignment.Center
-            ) {
-                GlowingText(
-                    text = app.label.take(1).uppercase(Locale.US),
-                    color = palette.filament,
-                    glowColor = palette.core,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Black,
-                    blurRadius = 10f
-                )
-            }
+            AppIconBadge(
+                packageName = app.packageName,
+                label = app.label,
+                palette = palette,
+                sizeDp = 38
+            )
             Spacer(modifier = Modifier.width(12.dp))
             Column {
                 GlowingText(
