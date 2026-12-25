@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -78,6 +79,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -255,6 +257,7 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
         val newLevel = 1 + (newTotal / 60)
         val newStreak = if (state.streakDays == 0) 1 else state.streakDays
         FocusBlockPrefs.saveProgress(context, newLevel, newQuests, newStreak, newTotal)
+        FocusBlockPrefs.addTodayMinutes(context, minutesEarned)
         state = state.copy(
             totalFocusMinutes = newTotal,
             completedQuests = newQuests,
@@ -1668,7 +1671,10 @@ private fun GrowthTabContent(
     onOpenResetDialog: () -> Unit
 ) {
     val stats = remember(state.playerLevel) { defaultPlayerStats(state.playerLevel) }
-    val chartPoints = remember(state.totalFocusMinutes) { defaultGrowthHistory(state.totalFocusMinutes) }
+    val chartContext = LocalContext.current
+    val chartPoints = remember(state.totalFocusMinutes) {
+        FocusBlockPrefs.getLast7DaysHistory(chartContext).map { (day, mins) -> GrowthPoint(day, mins) }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1757,19 +1763,10 @@ private fun GrowthTabContent(
         }
 
         item(key = "growth_chart") {
-            SystemGlassPanel(palette = palette, animationSpeed = animSpeed) {
-                GlowingText(
-                    text = "WEEKLY FOCUS CURVE",
-                    color = palette.filament,
-                    glowColor = palette.core,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp,
-                    blurRadius = 14f
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                GlowingGrowthChart(points = chartPoints, palette = palette)
-            }
+            InteractiveGrowthChartCard(
+                totalMinutes = state.totalFocusMinutes,
+                palette = palette
+            )
         }
 
         item(key = "titles_panel") {
@@ -1798,11 +1795,166 @@ private fun GrowthTabContent(
 }
 
 @Composable
-private fun GlowingGrowthChart(
-    points: List<GrowthPoint>,
+private fun InteractiveGrowthChartCard(
+    totalMinutes: Int,
     palette: SystemPalette
 ) {
-    val maxVal = (points.maxOfOrNull { it.minutes } ?: 10f).coerceAtLeast(1f)
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val fields = remember { listOf("FOCUS", "QUESTS", "STREAK") }
+    val periods = remember { listOf("7D", "1M", "1Y", "ALL") }
+
+    var selectedField by remember { mutableStateOf("FOCUS") }
+    var selectedPeriod by remember { mutableStateOf("7D") }
+
+    val points = remember(selectedField, selectedPeriod, totalMinutes) {
+        FocusBlockPrefs.getHistoryForRange(context, selectedField, selectedPeriod)
+            .map { (lbl, value) -> GrowthPoint(lbl, value) }
+    }
+
+    // Re-trigger line drawing animation on every field/period switch
+    val drawProgress = remember { Animatable(0f) }
+    LaunchedEffect(selectedField, selectedPeriod, totalMinutes) {
+        drawProgress.snapTo(0f)
+        drawProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing)
+        )
+    }
+
+    val summaryTotal = remember(points, selectedField) {
+        val v = if (selectedPeriod == "ALL") (points.lastOrNull()?.minutes ?: 0f) else points.sumOf { it.minutes.toDouble() }.toFloat()
+        when (selectedField) {
+            "FOCUS" -> "${v.toInt()}m"
+            "QUESTS" -> "${v.toInt()}Q"
+            else -> "${v.toInt()}D"
+        }
+    }
+
+    SystemGlassPanel(palette = palette) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GlowingText(
+                text = "GROWTH CURVE",
+                color = palette.filament,
+                glowColor = palette.core,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp,
+                blurRadius = 14f,
+                maxLines = 1
+            )
+            GlowingText(
+                text = summaryTotal,
+                color = palette.highlight,
+                glowColor = palette.core,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontFamily = FontFamily.Monospace,
+                blurRadius = 10f,
+                maxLines = 1
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Field toggle buttons: FOCUS | QUESTS | STREAK
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            fields.forEach { field ->
+                val isSelected = selectedField == field
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(
+                            0.8.dp,
+                            if (isSelected) palette.highlight else palette.core.copy(alpha = 0.35f)
+                        )
+                        .background(if (isSelected) palette.core.copy(alpha = 0.28f) else Color.Transparent)
+                        .clickable {
+                            if (!isSelected) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedField = field
+                            }
+                        }
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GlowingText(
+                        text = field,
+                        color = if (isSelected) palette.filament else SystemColors.TextSecondary,
+                        glowColor = if (isSelected) palette.core else Color.Transparent,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                        blurRadius = 8f,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Time period toggle buttons: 7D | 1M | 1Y | ALL
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            periods.forEach { period ->
+                val isSelected = selectedPeriod == period
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(
+                            0.8.dp,
+                            if (isSelected) palette.highlight else palette.core.copy(alpha = 0.3f)
+                        )
+                        .background(if (isSelected) palette.core.copy(alpha = 0.22f) else Color.Transparent)
+                        .clickable {
+                            if (!isSelected) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedPeriod = period
+                            }
+                        }
+                        .padding(vertical = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = period,
+                        color = if (isSelected) palette.filament else SystemColors.TextSecondary,
+                        fontSize = 9.sp,
+                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                        letterSpacing = 1.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        GlowingGrowthChart(
+            points = points,
+            palette = palette,
+            drawProgress = drawProgress.value
+        )
+    }
+}
+
+@Composable
+private fun GlowingGrowthChart(
+    points: List<GrowthPoint>,
+    palette: SystemPalette,
+    drawProgress: Float = 1f
+) {
+    val rawMax = points.maxOfOrNull { it.minutes } ?: 0f
+    val maxVal = if (rawMax <= 0f) 60f else rawMax
     val glowPaint = remember {
         AndroidPaint().apply {
             isAntiAlias = true
@@ -1836,7 +1988,7 @@ private fun GlowingGrowthChart(
             val coords = points.mapIndexed { idx, p ->
                 Offset(
                     x = idx * stepX,
-                    y = h - (p.minutes / maxVal) * (h * 0.85f)
+                    y = if (p.minutes <= 0f) h - 4.dp.toPx() else h - 4.dp.toPx() - (p.minutes / maxVal) * (h * 0.82f)
                 )
             }
 
@@ -1861,28 +2013,31 @@ private fun GlowingGrowthChart(
             fillPath.lineTo(coords.last().x, h)
             fillPath.close()
 
-            drawPath(
-                path = fillPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(palette.core.copy(alpha = 0.36f), Color.Transparent)
+            // Animated left-to-right neon line drawing sweep
+            clipRect(right = (w * drawProgress).coerceIn(0f, w)) {
+                drawPath(
+                    path = fillPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(palette.core.copy(alpha = 0.36f), Color.Transparent)
+                    )
                 )
-            )
 
-            drawIntoCanvas { canvas ->
-                glowPaint.color = palette.core.toArgb()
-                canvas.nativeCanvas.drawPath(nativePath, glowPaint)
-            }
+                drawIntoCanvas { canvas ->
+                    glowPaint.color = palette.core.toArgb()
+                    canvas.nativeCanvas.drawPath(nativePath, glowPaint)
+                }
 
-            drawPath(
-                path = linePath,
-                color = palette.filament,
-                style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
-            )
+                drawPath(
+                    path = linePath,
+                    color = palette.filament,
+                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                )
 
-            coords.forEach { pt ->
-                drawCircle(color = palette.core.copy(alpha = 0.5f), radius = 9.dp.toPx(), center = pt)
-                drawCircle(color = palette.highlight, radius = 4.5.dp.toPx(), center = pt)
-                drawCircle(color = palette.filament, radius = 2.dp.toPx(), center = pt)
+                coords.forEach { pt ->
+                    drawCircle(color = palette.core.copy(alpha = 0.5f), radius = 8.dp.toPx(), center = pt)
+                    drawCircle(color = palette.highlight, radius = 4.dp.toPx(), center = pt)
+                    drawCircle(color = palette.filament, radius = 1.8.dp.toPx(), center = pt)
+                }
             }
         }
 

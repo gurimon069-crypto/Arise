@@ -151,7 +151,7 @@ fun SystemGlassPanel(
     modifier: Modifier = Modifier,
     palette: SystemPalette,
     animationSpeed: Float = 1.0f,
-    enableSpringTilt: Boolean = true,
+    enableSpringTilt: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val animDeep by animateColorAsState(palette.deep, spring(stiffness = Spring.StiffnessLow), label = "palDeep")
