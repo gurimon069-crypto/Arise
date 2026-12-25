@@ -224,7 +224,11 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
         deep = animateColorAsState(rawPalette.deep, spring(stiffness = Spring.StiffnessLow), label = "scDeep").value,
         core = animateColorAsState(rawPalette.core, spring(stiffness = Spring.StiffnessLow), label = "scCore").value,
         highlight = animateColorAsState(rawPalette.highlight, spring(stiffness = Spring.StiffnessLow), label = "scHi").value,
-        filament = animateColorAsState(rawPalette.filament, spring(stiffness = Spring.StiffnessLow)
+        filament = animateColorAsState(rawPalette.filament, spring(stiffness = Spring.StiffnessLow), label = "scFil").value,
+        glassTop = animateColorAsState(rawPalette.glassTop, spring(stiffness = Spring.StiffnessLow), label = "scGT").value,
+        glassMid = animateColorAsState(rawPalette.glassMid, spring(stiffness = Spring.StiffnessLow), label = "scGM").value,
+        glassBottom = animateColorAsState(rawPalette.glassBottom, spring(stiffness = Spring.StiffnessLow), label = "scGB").value
+    )
 
     // --- Low-Battery Safe Exit & Force-Restart / Reboot Penalty ---
     var batteryState by remember { mutableStateOf(SessionSafetyManager.readBatterySnapshot(context)) }
@@ -274,11 +278,7 @@ FocusBlockPrefs.setActive(context, false, state.sealedPackages, state.strictLock
             showLowBatteryExitDialog = true
         }
     }
-, label = "scFil").value,
-        glassTop = animateColorAsState(rawPalette.glassTop, spring(stiffness = Spring.StiffnessLow), label = "scGT").value,
-        glassMid = animateColorAsState(rawPalette.glassMid, spring(stiffness = Spring.StiffnessLow), label = "scGM").value,
-        glassBottom = animateColorAsState(rawPalette.glassBottom, spring(stiffness = Spring.StiffnessLow), label = "scGB").value
-    )
+
 
     // iOS Unlock-style staggered spring & momentum choreography
     val headerProgress = remember { Animatable(0f) }
