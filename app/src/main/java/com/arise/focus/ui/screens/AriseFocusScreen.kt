@@ -118,6 +118,7 @@ import com.arise.focus.ui.theme.SystemColors
 import com.arise.focus.ui.theme.SystemPalette
 import com.arise.focus.ui.theme.paletteForMode
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private fun setDndQuietMode(context: Context, enable: Boolean) {
@@ -208,14 +209,37 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
         glassBottom = animateColorAsState(rawPalette.glassBottom, spring(stiffness = Spring.StiffnessLow), label = "scGB").value
     )
 
-    val entranceProgress = remember { Animatable(0f) }
+    // iOS Unlock-style staggered spring & momentum choreography
+    val headerProgress = remember { Animatable(0f) }
+    val heroProgress = remember { Animatable(0f) }
+    val navProgress = remember { Animatable(0f) }
+    val unlockImpulse = remember { Animatable(1f) }
+
     LaunchedEffect(Unit) {
-        entranceProgress.animateTo(
+        val iosSpring = spring<Float>(dampingRatio = 0.74f, stiffness = 220f)
+        launch {
+            headerProgress.animateTo(1f, animationSpec = iosSpring)
+        }
+        launch {
+            delay(55L)
+            heroProgress.animateTo(1f, animationSpec = spring(dampingRatio = 0.70f, stiffness = 195f))
+        }
+        launch {
+            delay(105L)
+            navProgress.animateTo(1f, animationSpec = iosSpring)
+        }
+    }
+
+    LaunchedEffect(state.mode) {
+        // Momentum depth pop whenever locking or unlocking (iPhone Face ID feel)
+        unlockImpulse.snapTo(0.94f)
+        unlockImpulse.animateTo(
             targetValue = 1f,
             animationSpec = spring(
-                dampingRatio = Spring.DampingRatioLowBouncy,
-                stiffness = Spring.StiffnessLow
-            )
+                dampingRatio = 0.62f,
+                stiffness = 280f
+            ),
+            initialVelocity = 3.2f
         )
     }
 
@@ -372,8 +396,11 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
                 .graphicsLayer {
-                    alpha = entranceProgress.value
-                    translationY = (1f - entranceProgress.value) * -28f
+                    alpha = headerProgress.value
+                    translationY = (1f - headerProgress.value) * -64f
+                    val hs = 0.94f + 0.06f * headerProgress.value
+                    scaleX = hs
+                    scaleY = hs
                 }
                 .border(0.9.dp, palette.core.copy(alpha = 0.72f))
                 .background(palette.glassTop)
@@ -426,18 +453,37 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
             }
         }
 
-        Box(modifier = Modifier.weight(1f)) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .graphicsLayer {
+                    val p = heroProgress.value
+                    val s = (0.86f + 0.14f * p) * unlockImpulse.value
+                    alpha = p.coerceIn(0f, 1f)
+                    scaleX = s
+                    scaleY = s
+                    translationY = (1f - p) * 140f
+                }
+        ) {
             AnimatedContent(
                 targetState = state.currentTab,
                 transitionSpec = {
                     val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
                     (slideInHorizontally(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioLowBouncy,
-                            stiffness = Spring.StiffnessMediumLow
+                        animationSpec = spring(dampingRatio = 0.74f, stiffness = 260f)
+                    ) { it / 3 * direction } +
+                        scaleIn(
+                            initialScale = 0.92f,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = 240f)
+                        ) +
+                        fadeIn(tween(220)))
+                        .togetherWith(
+                            slideOutHorizontally(
+                                animationSpec = spring(dampingRatio = 0.85f, stiffness = 320f)
+                            ) { -it / 5 * direction } +
+                                scaleOut(targetScale = 0.94f) +
+                                fadeOut(tween(160))
                         )
-                    ) { it / 4 * direction } + fadeIn())
-                        .togetherWith(slideOutHorizontally { -it / 4 * direction } + fadeOut())
                 },
                 label = "tabTransition"
             ) { tab ->
@@ -556,6 +602,16 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
             }
         }
 
+        Box(
+            modifier = Modifier.graphicsLayer {
+                val p = navProgress.value
+                alpha = p.coerceIn(0f, 1f)
+                translationY = (1f - p) * 90f
+                val ns = 0.94f + 0.06f * p
+                scaleX = ns
+                scaleY = ns
+            }
+        ) {
         AriseBottomNavBar(
             selectedTab = state.currentTab,
             palette = palette,
@@ -566,6 +622,7 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                 }
             }
         )
+        }
     }
 }
 
