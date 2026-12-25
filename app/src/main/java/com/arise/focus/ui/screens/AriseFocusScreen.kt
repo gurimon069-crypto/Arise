@@ -51,6 +51,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -157,6 +162,7 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
     var showSystemSetup by remember { mutableStateOf(!FocusBlockPrefs.isOnboardingDone(context)) }
     var accessibilityOk by remember { mutableStateOf(FocusBlockPrefs.isAccessibilityEnabled(context)) }
     var dndOk by remember { mutableStateOf(FocusBlockPrefs.isDndGranted(context)) }
+    var animSpeed by remember { mutableStateOf(FocusBlockPrefs.getAnimSpeed(context)) }
 
     // Automatically re-check permissions when returning from Android Settings
     DisposableEffect(context) {
@@ -250,6 +256,20 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
         } else {
             delay(1000L)
             state = state.copy(elapsedStopwatchSeconds = state.elapsedStopwatchSeconds + 1)
+        }
+    }
+
+
+    BackHandler(
+        enabled = state.showRankWindow || state.showAddAppDialog || state.showResetDialog ||
+            state.currentTab != AriseTab.QUEST || state.mode == SystemMode.ARISE_ACTIVE
+    ) {
+        when {
+            state.showRankWindow -> state = state.copy(showRankWindow = false)
+            state.showAddAppDialog -> state = state.copy(showAddAppDialog = false)
+            state.showResetDialog -> state = state.copy(showResetDialog = false)
+            state.currentTab != AriseTab.QUEST -> state = state.copy(currentTab = AriseTab.QUEST)
+            // During ARISE_ACTIVE, absorb back press to keep focus locked
         }
     }
 
@@ -425,6 +445,7 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                     AriseTab.QUEST -> QuestTabContent(
                         state = state,
                         palette = palette,
+                        animSpeed = animSpeed,
                         onSelectClockMode = { mode ->
                             if (state.mode == SystemMode.STANDBY) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -506,6 +527,7 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                     AriseTab.GROWTH -> GrowthTabContent(
                         state = state,
                         palette = palette,
+                        animSpeed = animSpeed,
                         onOpenRankWindow = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             state = state.copy(showRankWindow = true)
@@ -518,6 +540,11 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
 
                     AriseTab.CREDITS -> CreditsTabContent(
                         palette = palette,
+                        animSpeed = animSpeed,
+                        onSpeedChange = { spd ->
+                            animSpeed = spd
+                            FocusBlockPrefs.setAnimSpeed(context, spd)
+                        },
                         onOpenSetup = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             accessibilityOk = FocusBlockPrefs.isAccessibilityEnabled(context)
@@ -932,7 +959,7 @@ private fun InstalledAppPickerDialog(
     }
 
     Dialog(onDismissRequest = onDismiss) {
-        SystemGlassPanel(palette = palette, enableSpringTilt = false) {
+        SystemGlassPanel(palette = palette, animationSpeed = animSpeed, enableSpringTilt = false) {
             SystemHeaderRow(title = "INSTALLED APPS", palette = palette)
 
             OutlinedTextField(
@@ -1068,10 +1095,16 @@ private fun RankWindowDialog(
     Dialog(onDismissRequest = onDismiss) {
         SystemGlassPanel(palette = palette, enableSpringTilt = false) {
             SystemHeaderRow(title = "RANK SYSTEM", palette = palette)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 350.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 rankTiers.forEach { tier ->
                     val unlocked = totalMinutes >= tier.minMinutes
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .border(
@@ -1079,31 +1112,37 @@ private fun RankWindowDialog(
                                 if (unlocked) palette.core.copy(alpha = 0.85f) else SystemColors.WireframeBorder.copy(alpha = 0.25f)
                             )
                             .background(if (unlocked) palette.core.copy(alpha = 0.16f) else Color.Transparent)
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             GlowingText(
                                 text = tier.code,
                                 color = if (unlocked) palette.filament else SystemColors.TextSecondary,
                                 glowColor = if (unlocked) palette.core else Color.Transparent,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                blurRadius = 10f
+                                blurRadius = 10f,
+                                maxLines = 1
                             )
                             Text(
-                                text = "${tier.title} • ${tier.perk}",
-                                color = SystemColors.TextSecondary,
-                                fontSize = 10.sp
+                                text = if (unlocked) "UNLOCKED" else "${tier.minMinutes / 60}H",
+                                color = if (unlocked) palette.highlight else SystemColors.TextSecondary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp,
+                                maxLines = 1
                             )
                         }
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = if (unlocked) "UNLOCKED" else "${tier.minMinutes / 60}H",
-                            color = if (unlocked) palette.highlight else SystemColors.TextSecondary,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
+                            text = "${tier.title} • ${tier.perk}",
+                            color = SystemColors.TextSecondary,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp
                         )
                     }
                 }
@@ -1118,6 +1157,7 @@ private fun RankWindowDialog(
 private fun QuestTabContent(
     state: FocusUiState,
     palette: SystemPalette,
+    animSpeed: Float,
     onSelectClockMode: (ClockMode) -> Unit,
     onSelectMinutes: (Int) -> Unit,
     onToggleStrictLock: () -> Unit,
@@ -1133,7 +1173,7 @@ private fun QuestTabContent(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "quest_panel") {
-            SystemGlassPanel(palette = palette) {
+            SystemGlassPanel(palette = palette, animationSpeed = animSpeed) {
                 AnimatedContent(
                     targetState = state.mode,
                     transitionSpec = {
@@ -1481,6 +1521,7 @@ private fun SealedInstalledAppCard(
 private fun GrowthTabContent(
     state: FocusUiState,
     palette: SystemPalette,
+    animSpeed: Float,
     onOpenRankWindow: () -> Unit,
     onOpenResetDialog: () -> Unit
 ) {
@@ -1493,7 +1534,7 @@ private fun GrowthTabContent(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "growth_panel") {
-            SystemGlassPanel(palette = palette) {
+            SystemGlassPanel(palette = palette, animationSpeed = animSpeed) {
                 SystemHeaderRow(title = "GROWTH", palette = palette)
 
                 Row(
@@ -1506,7 +1547,7 @@ private fun GrowthTabContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                         GlowingText(
                             text = "${state.currentRank.code} • ${state.currentRank.title}",
                             color = palette.filament,
@@ -1574,7 +1615,7 @@ private fun GrowthTabContent(
         }
 
         item(key = "growth_chart") {
-            SystemGlassPanel(palette = palette) {
+            SystemGlassPanel(palette = palette, animationSpeed = animSpeed) {
                 GlowingText(
                     text = "WEEKLY FOCUS CURVE",
                     color = palette.filament,
@@ -1590,7 +1631,7 @@ private fun GrowthTabContent(
         }
 
         item(key = "titles_panel") {
-            SystemGlassPanel(palette = palette) {
+            SystemGlassPanel(palette = palette, animationSpeed = animSpeed) {
                 GlowingText(
                     text = "ACHIEVEMENT TITLES",
                     color = palette.filament,
@@ -1839,6 +1880,8 @@ private fun StatProgressRow(stat: PlayerStat, palette: SystemPalette) {
 @Composable
 private fun CreditsTabContent(
     palette: SystemPalette,
+    animSpeed: Float,
+    onSpeedChange: (Float) -> Unit,
     onOpenSetup: () -> Unit
 ) {
     LazyColumn(
@@ -1847,7 +1890,7 @@ private fun CreditsTabContent(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "credits_panel") {
-            SystemGlassPanel(palette = palette) {
+            SystemGlassPanel(palette = palette, animationSpeed = animSpeed) {
                 SystemHeaderRow(title = "CREDITS", palette = palette)
 
                 CreditRow("SYSTEM", "Arise Focus")
@@ -1858,6 +1901,39 @@ private fun CreditsTabContent(
                 CreditRow("PIPELINE", "Termux ARM64 → GitHub CI")
 
                 Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "PLASMA SPEED",
+                        color = SystemColors.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.4.sp
+                    )
+                    GlowingText(
+                        text = String.format(Locale.US, "%.1fx", animSpeed),
+                        color = palette.highlight,
+                        glowColor = palette.core,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        blurRadius = 10f
+                    )
+                }
+                Slider(
+                    value = animSpeed,
+                    onValueChange = onSpeedChange,
+                    valueRange = 0.4f..2.5f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = palette.highlight,
+                        activeTrackColor = palette.core,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+                    )
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
                 AriseSpringButton(
                     label = "SYSTEM SETUP",
                     palette = palette,

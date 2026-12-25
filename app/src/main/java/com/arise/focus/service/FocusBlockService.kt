@@ -23,6 +23,7 @@ object FocusBlockPrefs {
     private const val KEY_TOTAL_MINS = "total_focus_minutes"
     private const val KEY_ONBOARDING_DONE = "onboarding_done"
     private const val KEY_PLAYER_NAME = "player_name"
+    private const val KEY_ANIM_SPEED = "animation_speed"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -58,6 +59,11 @@ object FocusBlockPrefs {
     fun getQuests(context: Context): Int = prefs(context).getInt(KEY_QUESTS, 0)
     fun getStreak(context: Context): Int = prefs(context).getInt(KEY_STREAK, 0)
     fun getTotalMinutes(context: Context): Int = prefs(context).getInt(KEY_TOTAL_MINS, 0)
+
+    fun getAnimSpeed(context: Context): Float = prefs(context).getFloat(KEY_ANIM_SPEED, 1.0f).coerceIn(0.4f, 2.5f)
+    fun setAnimSpeed(context: Context, speed: Float) {
+        prefs(context).edit().putFloat(KEY_ANIM_SPEED, speed.coerceIn(0.4f, 2.5f)).apply()
+    }
 
     fun isOnboardingDone(context: Context): Boolean = prefs(context).getBoolean(KEY_ONBOARDING_DONE, false)
     fun setOnboardingDone(context: Context, done: Boolean) {
