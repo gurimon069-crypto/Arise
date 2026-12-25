@@ -1,5 +1,7 @@
 package com.arise.focus.ui.components
 
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint as AndroidPaint
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -41,15 +43,62 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arise.focus.ui.theme.SystemColors
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
+
+@Composable
+fun GlowingText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = SystemColors.TextPrimary,
+    glowColor: Color = SystemColors.CoreCyan,
+    fontSize: TextUnit = 16.sp,
+    fontWeight: FontWeight = FontWeight.Bold,
+    fontFamily: FontFamily = FontFamily.SansSerif,
+    fontStyle: FontStyle = FontStyle.Normal,
+    letterSpacing: TextUnit = 0.5.sp,
+    blurRadius: Float = 18f,
+    textAlign: TextAlign = TextAlign.Unspecified,
+    textDecoration: TextDecoration = TextDecoration.None
+) {
+    Text(
+        text = text,
+        modifier = modifier,
+        color = color,
+        fontSize = fontSize,
+        fontWeight = fontWeight,
+        fontFamily = fontFamily,
+        fontStyle = fontStyle,
+        letterSpacing = letterSpacing,
+        textAlign = textAlign,
+        textDecoration = textDecoration,
+        style = TextStyle(
+            shadow = Shadow(
+                color = glowColor.copy(alpha = 0.92f),
+                offset = Offset.Zero,
+                blurRadius = blurRadius
+            )
+        )
+    )
+}
 
 @Composable
 fun SystemGlassPanel(
@@ -64,34 +113,33 @@ fun SystemGlassPanel(
         label = "systemAccentColor"
     )
 
-    // Infinite 60/120fps plasma & glitch drivers
-    val infinite = rememberInfiniteTransition(label = "plasmaEngine")
-    val plasmaPhase by infinite.animateFloat(
+    val infinite = rememberInfiniteTransition(label = "animePlasmaEngine")
+    val causticTime by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 6.283185f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 5200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "causticTime"
+    )
+    val railFlow by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
+            animation = tween(durationMillis = 2000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "plasmaPhase"
+        label = "railFlow"
     )
-    val pulseGlow by infinite.animateFloat(
-        initialValue = 0.72f,
-        targetValue = 1.0f,
+    val pulse by infinite.animateFloat(
+        initialValue = 0.78f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1350),
+            animation = tween(durationMillis = 1500),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "pulseGlow"
-    )
-    val glitchClock by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 100f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "glitchClock"
+        label = "railPulse"
     )
 
     var targetTiltX by remember { mutableFloatStateOf(0f) }
@@ -115,7 +163,7 @@ fun SystemGlassPanel(
         label = "panelTiltY"
     )
     val dragScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.025f else 1f,
+        targetValue = if (isDragging) 1.02f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -123,8 +171,10 @@ fun SystemGlassPanel(
         label = "panelDragScale"
     )
 
+    // Outer padding gives optical neon BlurMaskFilter room to fade smoothly to 0% alpha
     Box(
         modifier = modifier
+            .padding(vertical = 18.dp, horizontal = 8.dp)
             .graphicsLayer {
                 rotationX = tiltX
                 rotationY = tiltY
@@ -154,231 +204,256 @@ fun SystemGlassPanel(
                 )
             }
             .drawWithCache {
-                val railThickness = 10.dp.toPx()
-                val flareOverhang = 10.dp.toPx()
-                val bloomPad = 24.dp.toPx()
-                val scanStep = 5.dp.toPx()
-                val railInset = 5.dp.toPx()
+                val railH = 9.dp.toPx()
+                val overhang = 8.dp.toPx()
+                val glowPaintOuter = AndroidPaint().apply {
+                    isAntiAlias = true
+                    style = AndroidPaint.Style.FILL
+                    maskFilter = BlurMaskFilter(34f, BlurMaskFilter.Blur.NORMAL)
+                }
+                val glowPaintMid = AndroidPaint().apply {
+                    isAntiAlias = true
+                    style = AndroidPaint.Style.FILL
+                    maskFilter = BlurMaskFilter(14f, BlurMaskFilter.Blur.NORMAL)
+                }
+                val railStrokeGlow = AndroidPaint().apply {
+                    isAntiAlias = true
+                    style = AndroidPaint.Style.STROKE
+                    strokeWidth = 3.5f
+                    maskFilter = BlurMaskFilter(10f, BlurMaskFilter.Blur.NORMAL)
+                }
 
                 onDrawBehind {
                     val w = size.width
                     val h = size.height
 
-                    // 1. Deep translucent holographic glass body
+                    // 1. Dark sapphire holographic glass core
                     drawRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                Color(0xD90A1A30),
-                                Color(0xC9061122),
-                                Color(0xDC08172B)
+                                Color(0xCC06162E),
+                                Color(0xBF030C1A),
+                                Color(0xCC051329)
                             )
                         )
                     )
 
-                    // 2. Subtle etched fracture veins & diagonal energy lines
-                    val veinPath = Path().apply {
-                        moveTo(0f, h * 0.18f)
-                        lineTo(w * 0.24f, h * 0.30f)
-                        lineTo(w * 0.19f, h * 0.56f)
-                        moveTo(w, h * 0.14f)
-                        lineTo(w * 0.72f, h * 0.28f)
-                        lineTo(w * 0.84f, h * 0.62f)
-                        moveTo(w * 0.12f, h * 0.84f)
-                        lineTo(w * 0.38f, h * 0.72f)
-                        lineTo(w * 0.52f, h * 0.88f)
-                    }
-                    drawPath(
-                        path = veinPath,
-                        color = animatedAccent.copy(alpha = 0.14f * pulseGlow),
-                        style = Stroke(width = 1.dp.toPx())
+                    // 2. Animated water/plasma caustics inside the glass window
+                    val causticPoolA = Offset(
+                        x = w * (0.3f + 0.18f * sin(causticTime)),
+                        y = h * (0.28f + 0.12f * cos(causticTime * 0.8f))
+                    )
+                    val causticPoolB = Offset(
+                        x = w * (0.72f + 0.16f * cos(causticTime * 1.1f)),
+                        y = h * (0.7f + 0.14f * sin(causticTime * 0.9f))
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                animatedAccent.copy(alpha = 0.22f * pulse),
+                                animatedAccent.copy(alpha = 0.06f),
+                                Color.Transparent
+                            ),
+                            center = causticPoolA,
+                            radius = w * 0.65f
+                        ),
+                        center = causticPoolA,
+                        radius = w * 0.65f,
+                        blendMode = BlendMode.Plus
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                SystemColors.CoreCyan.copy(alpha = 0.16f * pulse),
+                                Color.Transparent
+                            ),
+                            center = causticPoolB,
+                            radius = w * 0.55f
+                        ),
+                        center = causticPoolB,
+                        radius = w * 0.55f,
+                        blendMode = BlendMode.Plus
                     )
 
-                    var sx = -h
-                    while (sx < w) {
-                        drawLine(
-                            color = animatedAccent.copy(alpha = 0.04f),
-                            start = Offset(sx, 0f),
-                            end = Offset(sx + h, h),
-                            strokeWidth = 1.dp.toPx()
-                        )
-                        sx += scanStep
-                    }
-
-                    // 3. Multi-layer glowing TOP & BOTTOM PLASMA RAILS with animated energy surge
-                    val topSurgeX = w * plasmaPhase
-                    val bottomSurgeX = w * (1f - plasmaPhase)
-
-                    fun drawPlasmaRail(yTop: Float, surgeCenterX: Float) {
-                        // Wide outer bloom
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    animatedAccent.copy(alpha = 0.52f * pulseGlow),
-                                    animatedAccent.copy(alpha = 0.72f * pulseGlow),
-                                    animatedAccent.copy(alpha = 0.52f * pulseGlow),
-                                    Color.Transparent
-                                ),
-                                startY = yTop - bloomPad,
-                                endY = yTop + railThickness + bloomPad
-                            ),
-                            topLeft = Offset(-flareOverhang, yTop - bloomPad),
-                            size = Size(w + flareOverhang * 2, railThickness + bloomPad * 2),
+                    // Flowing caustic ribbon waves across glass interior
+                    for (band in 0..2) {
+                        val path = Path()
+                        val yBase = h * (0.24f + band * 0.27f)
+                        val phase = causticTime + band * 2.1f
+                        var x = 0f
+                        while (x <= w) {
+                            val norm = x / w
+                            val yOff = sin(norm * 8f + phase) * 14f + cos(norm * 13f - phase * 1.3f) * 6f
+                            if (x == 0f) path.moveTo(x, yBase + yOff) else path.lineTo(x, yBase + yOff)
+                            x += 18f
+                        }
+                        drawPath(
+                            path = path,
+                            color = animatedAccent.copy(alpha = 0.09f * pulse),
+                            style = Stroke(width = 1.6.dp.toPx()),
                             blendMode = BlendMode.Plus
                         )
+                    }
 
-                        // Beveled overhanging projector bar
-                        val barPath = Path().apply {
-                            moveTo(-flareOverhang, yTop + railThickness * 0.25f)
-                            lineTo(-flareOverhang + 6.dp.toPx(), yTop)
-                            lineTo(w + flareOverhang - 6.dp.toPx(), yTop)
-                            lineTo(w + flareOverhang, yTop + railThickness * 0.25f)
-                            lineTo(w + flareOverhang, yTop + railThickness * 0.75f)
-                            lineTo(w + flareOverhang - 6.dp.toPx(), yTop + railThickness)
-                            lineTo(-flareOverhang + 6.dp.toPx(), yTop + railThickness)
-                            lineTo(-flareOverhang, yTop + railThickness * 0.75f)
+                    // 3. True Gaussian Neon Plasma Rails (Top & Bottom) — smooth optical fadeout!
+                    fun drawAnimePlasmaRail(yTop: Float, flowProgress: Float) {
+                        drawIntoCanvas { canvas ->
+                            val nc = canvas.nativeCanvas
+
+                            // Wide outer optical bloom (no hard box edges!)
+                            glowPaintOuter.color = animatedAccent.copy(alpha = 0.58f * pulse).toArgb()
+                            nc.drawRoundRect(
+                                -overhang + 4f,
+                                yTop - 4f,
+                                w + overhang - 4f,
+                                yTop + railH + 4f,
+                                10f,
+                                10f,
+                                glowPaintOuter
+                            )
+
+                            // Tight electric mid-aura
+                            glowPaintMid.color = animatedAccent.copy(alpha = 0.92f).toArgb()
+                            nc.drawRoundRect(
+                                -overhang,
+                                yTop,
+                                w + overhang,
+                                yTop + railH,
+                                6f,
+                                6f,
+                                glowPaintMid
+                            )
+                        }
+
+                        // Razor-sharp beveled sapphire bar
+                        val bar = Path().apply {
+                            moveTo(-overhang, yTop + railH * 0.25f)
+                            lineTo(-overhang + 6.dp.toPx(), yTop)
+                            lineTo(w + overhang - 6.dp.toPx(), yTop)
+                            lineTo(w + overhang, yTop + railH * 0.25f)
+                            lineTo(w + overhang, yTop + railH * 0.78f)
+                            lineTo(w + overhang - 6.dp.toPx(), yTop + railH)
+                            lineTo(-overhang + 6.dp.toPx(), yTop + railH)
+                            lineTo(-overhang, yTop + railH * 0.78f)
                             close()
                         }
                         drawPath(
-                            path = barPath,
+                            path = bar,
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
-                                    animatedAccent.copy(alpha = 0.65f),
+                                    Color(0xFF0055FF),
                                     animatedAccent,
-                                    Color.White.copy(alpha = 0.92f),
+                                    Color(0xFF3CE5FF),
                                     animatedAccent,
-                                    animatedAccent.copy(alpha = 0.65f)
+                                    Color(0xFF0055FF)
                                 )
                             )
                         )
 
-                        // Hot traveling plasma streak
-                        val streakWidth = w * 0.34f
+                        // Animated caustic energy pulse traveling cleanly along the bar
+                        val surgeX = (w + overhang * 2) * flowProgress - overhang
+                        val surgeW = w * 0.28f
                         drawRect(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    animatedAccent,
-                                    Color.White,
-                                    animatedAccent,
+                                    SystemColors.CoreCyan.copy(alpha = 0.85f),
+                                    SystemColors.PlasmaWhite,
+                                    SystemColors.CoreCyan.copy(alpha = 0.85f),
                                     Color.Transparent
                                 ),
-                                startX = surgeCenterX - streakWidth * 0.5f,
-                                endX = surgeCenterX + streakWidth * 0.5f
+                                startX = surgeX - surgeW * 0.5f,
+                                endX = surgeX + surgeW * 0.5f
                             ),
-                            topLeft = Offset(-flareOverhang, yTop + railThickness * 0.18f),
-                            size = Size(w + flareOverhang * 2, railThickness * 0.64f),
+                            topLeft = Offset(-overhang, yTop + 1.5.dp.toPx()),
+                            size = Size(w + overhang * 2, railH - 3.dp.toPx()),
                             blendMode = BlendMode.Plus
                         )
 
-                        // Ultra-crisp inner filament line
+                        // Crisp white filament core
                         drawLine(
-                            color = Color.White.copy(alpha = 0.9f),
-                            start = Offset(-flareOverhang + 4.dp.toPx(), yTop + railThickness * 0.5f),
-                            end = Offset(w + flareOverhang - 4.dp.toPx(), yTop + railThickness * 0.5f),
-                            strokeWidth = 1.6.dp.toPx(),
-                            blendMode = BlendMode.Plus
+                            color = SystemColors.PlasmaWhite.copy(alpha = 0.92f),
+                            start = Offset(-overhang + 8.dp.toPx(), yTop + railH * 0.45f),
+                            end = Offset(w + overhang - 8.dp.toPx(), yTop + railH * 0.45f),
+                            strokeWidth = 1.4.dp.toPx()
                         )
                     }
 
-                    drawPlasmaRail(yTop = 0f, surgeCenterX = topSurgeX)
-                    drawPlasmaRail(yTop = h - railThickness, surgeCenterX = bottomSurgeX)
+                    drawAnimePlasmaRail(yTop = 0f, flowProgress = railFlow)
+                    drawAnimePlasmaRail(yTop = h - railH, flowProgress = 1f - railFlow)
 
-                    // 4. Glitched segmented SIDE RAILS (left & right circuit conduits + flicker shards)
-                    val glitchWave = sin(glitchClock * 3.1f)
-                    val isGlitchSpike = abs(glitchWave) > 0.86f
-                    val jitter = if (isGlitchSpike) (glitchWave * 4.5.dp.toPx()) else 0f
+                    // 4. Crisp Glitched Anime Side Conduits with soft Gaussian glow
+                    val glitchSpike = abs(sin(causticTime * 5.2f)) > 0.88f
+                    val shift = if (glitchSpike) 3.5.dp.toPx() * sin(causticTime * 19f) else 0f
 
-                    fun drawGlitchedSideRail(isLeft: Boolean) {
+                    fun drawSideRail(isLeft: Boolean) {
                         val edgeX = if (isLeft) 0f else w
                         val dir = if (isLeft) 1f else -1f
+                        val inset = 6.dp.toPx()
 
-                        // Vertical neon glow spine
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = if (isLeft) {
-                                    listOf(animatedAccent.copy(alpha = 0.5f * pulseGlow), Color.Transparent)
-                                } else {
-                                    listOf(Color.Transparent, animatedAccent.copy(alpha = 0.5f * pulseGlow))
-                                },
-                                startX = if (isLeft) -10.dp.toPx() else w - 18.dp.toPx(),
-                                endX = if (isLeft) 18.dp.toPx() else w + 10.dp.toPx()
-                            ),
-                            topLeft = Offset(if (isLeft) -10.dp.toPx() else w - 18.dp.toPx(), railThickness),
-                            size = Size(28.dp.toPx(), h - railThickness * 2),
-                            blendMode = BlendMode.Plus
-                        )
-
-                        // Stepped geometric circuit contour
-                        val circuit = Path().apply {
-                            moveTo(edgeX, railThickness)
-                            lineTo(edgeX + dir * (railInset + 7.dp.toPx()), railThickness + 10.dp.toPx())
-                            lineTo(edgeX + dir * (railInset + 7.dp.toPx()), h * 0.24f)
-                            lineTo(edgeX + dir * (railInset + 2.dp.toPx()), h * 0.27f)
-                            lineTo(edgeX + dir * (railInset + 2.dp.toPx()), h * 0.52f)
-                            lineTo(edgeX + dir * (railInset + 9.dp.toPx() + jitter * 0.35f), h * 0.55f)
-                            lineTo(edgeX + dir * (railInset + 9.dp.toPx() + jitter * 0.35f), h * 0.72f)
-                            lineTo(edgeX + dir * (railInset + 3.dp.toPx()), h * 0.76f)
-                            lineTo(edgeX + dir * (railInset + 3.dp.toPx()), h - railThickness - 12.dp.toPx())
-                            lineTo(edgeX, h - railThickness)
+                        val contour = Path().apply {
+                            moveTo(edgeX, railH)
+                            lineTo(edgeX + dir * (inset + 5.dp.toPx()), railH + 9.dp.toPx())
+                            lineTo(edgeX + dir * (inset + 5.dp.toPx()), h * 0.25f)
+                            lineTo(edgeX + dir * inset, h * 0.28f)
+                            lineTo(edgeX + dir * inset, h * 0.52f)
+                            lineTo(edgeX + dir * (inset + 6.dp.toPx() + shift * 0.35f), h * 0.55f)
+                            lineTo(edgeX + dir * (inset + 6.dp.toPx() + shift * 0.35f), h * 0.72f)
+                            lineTo(edgeX + dir * inset, h * 0.76f)
+                            lineTo(edgeX + dir * inset, h - railH - 10.dp.toPx())
+                            lineTo(edgeX, h - railH)
                         }
+
+                        drawIntoCanvas { canvas ->
+                            railStrokeGlow.color = animatedAccent.copy(alpha = 0.72f * pulse).toArgb()
+                            canvas.nativeCanvas.drawPath(
+                                android.graphics.Path().apply {
+                                    moveTo(edgeX, railH)
+                                    lineTo(edgeX + dir * (inset + 5.dp.toPx()), railH + 9.dp.toPx())
+                                    lineTo(edgeX + dir * (inset + 5.dp.toPx()), h * 0.25f)
+                                    lineTo(edgeX + dir * inset, h * 0.28f)
+                                    lineTo(edgeX + dir * inset, h * 0.52f)
+                                    lineTo(edgeX + dir * (inset + 6.dp.toPx() + shift * 0.35f), h * 0.55f)
+                                    lineTo(edgeX + dir * (inset + 6.dp.toPx() + shift * 0.35f), h * 0.72f)
+                                    lineTo(edgeX + dir * inset, h * 0.76f)
+                                    lineTo(edgeX + dir * inset, h - railH - 10.dp.toPx())
+                                    lineTo(edgeX, h - railH)
+                                },
+                                railStrokeGlow
+                            )
+                        }
+
                         drawPath(
-                            path = circuit,
-                            color = animatedAccent.copy(alpha = 0.92f),
-                            style = Stroke(width = 2.dp.toPx())
+                            path = contour,
+                            color = SystemColors.CoreCyan.copy(alpha = 0.95f),
+                            style = Stroke(width = 1.6.dp.toPx())
                         )
 
-                        // Secondary parallel glowing conduit line
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.65f * pulseGlow),
-                            start = Offset(edgeX + dir * 3.dp.toPx(), railThickness + 14.dp.toPx()),
-                            end = Offset(edgeX + dir * 3.dp.toPx(), h * 0.44f),
-                            strokeWidth = 1.dp.toPx(),
-                            blendMode = BlendMode.Plus
-                        )
-                        drawLine(
-                            color = animatedAccent.copy(alpha = 0.8f),
-                            start = Offset(edgeX + dir * 3.dp.toPx(), h * 0.60f),
-                            end = Offset(edgeX + dir * 3.dp.toPx(), h - railThickness - 14.dp.toPx()),
-                            strokeWidth = 1.2.dp.toPx(),
-                            blendMode = BlendMode.Plus
-                        )
-
-                        // Detached glitch shard bars
-                        val shardAlpha = if (isGlitchSpike) 0.95f else 0.42f * pulseGlow
+                        // Detached glitch shard
                         drawRect(
-                            color = if (isGlitchSpike) Color.White else animatedAccent,
-                            alpha = shardAlpha,
+                            color = if (glitchSpike) SystemColors.PlasmaWhite else animatedAccent,
+                            alpha = if (glitchSpike) 0.9f else 0.5f * pulse,
                             topLeft = Offset(
-                                x = edgeX + dir * (if (isLeft) -3.dp.toPx() + jitter else -5.dp.toPx() - jitter),
-                                y = h * (0.28f + (plasmaPhase * 0.14f) % 0.14f)
+                                x = edgeX + dir * (if (isLeft) -2.dp.toPx() + shift else -4.dp.toPx() - shift),
+                                y = h * (0.32f + (railFlow * 0.1f) % 0.1f)
                             ),
-                            size = Size(5.dp.toPx(), 18.dp.toPx()),
-                            blendMode = BlendMode.Plus
-                        )
-                        drawRect(
-                            color = animatedAccent,
-                            alpha = 0.72f * pulseGlow,
-                            topLeft = Offset(
-                                x = edgeX + dir * (if (isLeft) -5.dp.toPx() - jitter * 0.5f else -2.dp.toPx() + jitter * 0.5f),
-                                y = h * 0.66f
-                            ),
-                            size = Size(4.dp.toPx(), 26.dp.toPx()),
+                            size = Size(3.5.dp.toPx(), 16.dp.toPx()),
                             blendMode = BlendMode.Plus
                         )
                     }
 
-                    drawGlitchedSideRail(isLeft = true)
-                    drawGlitchedSideRail(isLeft = false)
+                    drawSideRail(isLeft = true)
+                    drawSideRail(isLeft = false)
                 }
             }
-            .padding(horizontal = 22.dp, vertical = 24.dp)
+            .padding(horizontal = 20.dp, vertical = 22.dp)
     ) {
+        // Razor-sharp inner anime wireframe box
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(0.9.dp, SystemColors.WireframeBorder.copy(alpha = 0.8f))
-                .background(Color(0x28061528))
+                .border(0.85.dp, SystemColors.WireframeBorder.copy(alpha = 0.85f))
+                .background(Color(0x22041225))
                 .padding(16.dp),
             content = content
         )
@@ -402,26 +477,28 @@ fun SystemHeaderRow(
                 .background(accentColor.copy(alpha = 0.18f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(
+            GlowingText(
                 text = "!",
-                color = SystemColors.TextPrimary,
+                glowColor = accentColor,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 18.sp
+                blurRadius = 14f
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
         Box(
             modifier = Modifier
                 .border(1.dp, SystemColors.WireframeBorder)
-                .background(accentColor.copy(alpha = 0.12f))
+                .background(accentColor.copy(alpha = 0.14f))
                 .padding(horizontal = 20.dp, vertical = 6.dp)
         ) {
-            Text(
+            GlowingText(
                 text = title,
-                color = SystemColors.TextPrimary,
+                glowColor = accentColor,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 2.5.sp
+                letterSpacing = 2.8.sp,
+                blurRadius = 18f
             )
         }
     }

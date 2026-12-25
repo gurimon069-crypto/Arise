@@ -6,20 +6,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 object SystemColors {
-    val VoidBlack = Color(0xFF04070F)
-    val DeepNavy = Color(0xFF071120)
-    val GlassFill = Color(0xCC0A1628)
-    val GlassFillElevated = Color(0xE00F2038)
-    val WireframeBorder = Color(0x99BFE8FF)
+    val VoidBlack = Color(0xFF02050B)
+    val DeepNavy = Color(0xFF050F1F)
+    val GlassFill = Color(0xB8061428)
+    val GlassFillElevated = Color(0xD40A1E3B)
+    val WireframeBorder = Color(0xCCE3F6FF)
 
-    val ElectricBlue = Color(0xFF1EA7FF)
-    val CoreCyan = Color(0xFF66E4FF)
+    // Razor-sharp anime electric cobalt/sapphire/cyan
+    val ElectricBlue = Color(0xFF0088FF)
+    val CoreCyan = Color(0xFF3CE5FF)
+    val PlasmaWhite = Color(0xFFEAFBFF)
 
-    val ShadowViolet = Color(0xFF9B30FF)
-    val PenaltyRed = Color(0xFFFF3B5C)
+    // Shadow Violet (Active Focus / Arise)
+    val ShadowViolet = Color(0xFFA020FF)
 
-    val TextPrimary = Color(0xFFF0F8FF)
-    val TextSecondary = Color(0xFF9BB4CC)
+    // Penalty Crimson
+    val PenaltyRed = Color(0xFFFF2442)
+
+    val TextPrimary = Color(0xFFF4FBFF)
+    val TextSecondary = Color(0xFF96B8D6)
 }
 
 private val AriseColorScheme = darkColorScheme(

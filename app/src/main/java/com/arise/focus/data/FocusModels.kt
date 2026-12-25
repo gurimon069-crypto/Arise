@@ -26,19 +26,72 @@ data class PlayerStat(
     val progress: Float
 )
 
+data class RankTier(
+    val code: String,
+    val title: String,
+    val minMinutes: Int,
+    val perk: String
+)
+
+data class AchievementTitle(
+    val name: String,
+    val requirementMinutes: Int,
+    val subtitle: String
+)
+
+data class GrowthPoint(
+    val dayLabel: String,
+    val minutes: Float
+)
+
 data class FocusUiState(
     val currentTab: AriseTab = AriseTab.QUEST,
     val mode: SystemMode = SystemMode.STANDBY,
     val playerLevel: Int = 12,
-    val rankLabel: String = "C-RANK",
     val xpProgress: Float = 0.64f,
     val completedQuests: Int = 18,
     val streakDays: Int = 5,
     val totalFocusMinutes: Int = 450,
     val selectedMinutes: Int = 25,
     val remainingSeconds: Int = 25 * 60,
+    val showRankWindow: Boolean = false,
     val blockedApps: List<BlockedApp> = defaultBlockedApps(),
     val interceptedAppName: String? = null
+) {
+    val currentRank: RankTier
+        get() = rankTiers.lastOrNull { totalFocusMinutes >= it.minMinutes } ?: rankTiers.first()
+
+    val rankLabel: String
+        get() = currentRank.code
+}
+
+val rankTiers = listOf(
+    RankTier("E-RANK", "Awakened Novice", 0, "Basic Distraction Seal"),
+    RankTier("D-RANK", "Gate Runner", 120, "2h Focus Threshold"),
+    RankTier("C-RANK", "Shadow Striker", 300, "5h Deep Work Unlocked"),
+    RankTier("B-RANK", "Dungeon Breaker", 720, "12h Discipline Mastery"),
+    RankTier("A-RANK", "Elite Hunter", 1500, "25h Flow State Aura"),
+    RankTier("S-RANK", "National Level", 3000, "50h Unbroken Will"),
+    RankTier("MONARCH", "Shadow Monarch", 6000, "100h Supreme Focus")
+)
+
+val achievementTitles = listOf(
+    AchievementTitle("First Awakening", 25, "Complete 1 focus quest"),
+    AchievementTitle("Gate Closer", 120, "Seal distractions for 2 hours"),
+    AchievementTitle("Awakened Scholar", 300, "Accumulate 5 hours of study"),
+    AchievementTitle("Shadow Strategist", 720, "Accumulate 12 hours of study"),
+    AchievementTitle("Domain Master", 1500, "Accumulate 25 hours of study"),
+    AchievementTitle("Monarch of Focus", 3000, "Accumulate 50 hours of study")
+)
+
+fun defaultGrowthHistory(): List<GrowthPoint> = listOf(
+    GrowthPoint("MON", 35f),
+    GrowthPoint("TUE", 50f),
+    GrowthPoint("WED", 45f),
+    GrowthPoint("THU", 80f),
+    GrowthPoint("FRI", 70f),
+    GrowthPoint("SAT", 95f),
+    GrowthPoint("SUN", 75f)
 )
 
 fun defaultBlockedApps(): List<BlockedApp> = listOf(
