@@ -12,12 +12,15 @@ enum class AriseTab(val title: String) {
     CREDITS("CREDITS")
 }
 
-data class BlockedApp(
+enum class ClockMode(val label: String) {
+    TIMER("TIMER"),
+    STOPWATCH("STOPWATCH")
+}
+
+data class InstalledAppInfo(
     val packageName: String,
     val label: String,
-    val category: String,
-    val isBlocked: Boolean = true,
-    val isCustom: Boolean = false
+    val isSystemApp: Boolean = false
 )
 
 data class PlayerStat(
@@ -48,16 +51,21 @@ data class GrowthPoint(
 data class FocusUiState(
     val currentTab: AriseTab = AriseTab.QUEST,
     val mode: SystemMode = SystemMode.STANDBY,
-    val playerLevel: Int = 12,
-    val xpProgress: Float = 0.64f,
-    val completedQuests: Int = 18,
-    val streakDays: Int = 5,
-    val totalFocusMinutes: Int = 450,
+    val clockMode: ClockMode = ClockMode.TIMER,
+    val playerLevel: Int = 1,
+    val xpProgress: Float = 0f,
+    val completedQuests: Int = 0,
+    val streakDays: Int = 0,
+    val totalFocusMinutes: Int = 0,
     val selectedMinutes: Int = 25,
     val remainingSeconds: Int = 25 * 60,
+    val elapsedStopwatchSeconds: Int = 0,
+    val strictLockEnabled: Boolean = true,
     val showRankWindow: Boolean = false,
     val showAddAppDialog: Boolean = false,
-    val blockedApps: List<BlockedApp> = defaultBlockedApps(),
+    val showResetDialog: Boolean = false,
+    val installedApps: List<InstalledAppInfo> = emptyList(),
+    val sealedPackages: Set<String> = emptySet(),
     val interceptedAppName: String? = null
 ) {
     val currentRank: RankTier
@@ -65,6 +73,10 @@ data class FocusUiState(
 
     val rankLabel: String
         get() = currentRank.code
+
+    // Only actually installed apps that are currently sealed/disabled
+    val sealedInstalledApps: List<InstalledAppInfo>
+        get() = installedApps.filter { sealedPackages.contains(it.packageName) }
 }
 
 val rankTiers = listOf(
@@ -86,37 +98,26 @@ val achievementTitles = listOf(
     AchievementTitle("Monarch of Focus", 3000, "Accumulate 50 hours of study")
 )
 
-val quickAddPresets = listOf(
-    BlockedApp("com.discord", "Discord", "Chat", isCustom = true),
-    BlockedApp("com.snapchat.android", "Snapchat", "Social", isCustom = true),
-    BlockedApp("com.whatsapp", "WhatsApp", "Chat", isCustom = true),
-    BlockedApp("com.netflix.mediaclient", "Netflix", "Video", isCustom = true),
-    BlockedApp("org.telegram.messenger", "Telegram", "Chat", isCustom = true),
-    BlockedApp("com.android.chrome", "Chrome", "Browser", isCustom = true)
-)
+fun defaultGrowthHistory(totalMinutes: Int): List<GrowthPoint> {
+    val base = (totalMinutes / 7f).coerceAtLeast(1f)
+    return listOf(
+        GrowthPoint("MON", (base * 0.6f).coerceAtLeast(0f)),
+        GrowthPoint("TUE", (base * 0.9f).coerceAtLeast(0f)),
+        GrowthPoint("WED", (base * 0.7f).coerceAtLeast(0f)),
+        GrowthPoint("THU", (base * 1.3f).coerceAtLeast(0f)),
+        GrowthPoint("FRI", (base * 1.1f).coerceAtLeast(0f)),
+        GrowthPoint("SAT", (base * 1.4f).coerceAtLeast(0f)),
+        GrowthPoint("SUN", base)
+    )
+}
 
-fun defaultGrowthHistory(): List<GrowthPoint> = listOf(
-    GrowthPoint("MON", 35f),
-    GrowthPoint("TUE", 50f),
-    GrowthPoint("WED", 45f),
-    GrowthPoint("THU", 80f),
-    GrowthPoint("FRI", 70f),
-    GrowthPoint("SAT", 95f),
-    GrowthPoint("SUN", 75f)
-)
-
-fun defaultBlockedApps(): List<BlockedApp> = listOf(
-    BlockedApp("com.instagram.android", "Instagram", "Social"),
-    BlockedApp("com.google.android.youtube", "YouTube", "Video"),
-    BlockedApp("com.zhiliaoapp.musically", "TikTok", "Short-Form"),
-    BlockedApp("com.twitter.android", "X / Twitter", "Social"),
-    BlockedApp("com.reddit.frontpage", "Reddit", "Forum")
-)
-
-fun defaultPlayerStats(level: Int): List<PlayerStat> = listOf(
-    PlayerStat("FOC", "Focus Depth", 28 + level, 0.82f),
-    PlayerStat("WIL", "Willpower", 24 + level, 0.74f),
-    PlayerStat("INT", "Discipline", 21 + level, 0.68f),
-    PlayerStat("AGI", "Recovery", 19 + level, 0.61f),
-    PlayerStat("STR", "Consistency", 17 + level, 0.56f)
-)
+fun defaultPlayerStats(level: Int): List<PlayerStat> {
+    val ratio = (level / 20f).coerceIn(0.05f, 1f)
+    return listOf(
+        PlayerStat("FOC", "Focus Depth", 10 + level * 2, ratio),
+        PlayerStat("WIL", "Willpower", 8 + level * 2, (ratio * 0.92f).coerceIn(0.04f, 1f)),
+        PlayerStat("INT", "Discipline", 7 + level * 2, (ratio * 0.85f).coerceIn(0.04f, 1f)),
+        PlayerStat("AGI", "Recovery", 6 + level, (ratio * 0.76f).coerceIn(0.04f, 1f)),
+        PlayerStat("STR", "Consistency", 5 + level, (ratio * 0.7f).coerceIn(0.04f, 1f))
+    )
+}

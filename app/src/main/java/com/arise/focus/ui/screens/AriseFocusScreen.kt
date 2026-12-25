@@ -1,13 +1,24 @@
 package com.arise.focus.ui.screens
 
+import android.app.Activity
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
+import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -19,7 +30,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +41,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,7 +49,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -54,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -72,7 +83,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,15 +90,15 @@ import androidx.compose.ui.window.Dialog
 import com.arise.focus.BuildConfig
 import com.arise.focus.data.AchievementTitle
 import com.arise.focus.data.AriseTab
-import com.arise.focus.data.BlockedApp
+import com.arise.focus.data.ClockMode
 import com.arise.focus.data.FocusUiState
 import com.arise.focus.data.GrowthPoint
+import com.arise.focus.data.InstalledAppInfo
 import com.arise.focus.data.PlayerStat
 import com.arise.focus.data.SystemMode
 import com.arise.focus.data.achievementTitles
 import com.arise.focus.data.defaultGrowthHistory
 import com.arise.focus.data.defaultPlayerStats
-import com.arise.focus.data.quickAddPresets
 import com.arise.focus.data.rankTiers
 import com.arise.focus.service.FocusBlockPrefs
 import com.arise.focus.ui.components.GlowingText
@@ -100,18 +110,57 @@ import com.arise.focus.ui.theme.paletteForMode
 import kotlinx.coroutines.delay
 import java.util.Locale
 
+private fun setDndQuietMode(context: Context, enable: Boolean) {
+    try {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (nm.isNotificationPolicyAccessGranted) {
+            nm.setInterruptionFilter(
+                if (enable) NotificationManager.INTERRUPTION_FILTER_ALARMS
+                else NotificationManager.INTERRUPTION_FILTER_ALL
+            )
+        } else if (enable) {
+            val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    } catch (_: Exception) {
+        // Ignore on restricted ROMs
+    }
+}
+
+private fun toggleScreenPin(context: Context, enable: Boolean) {
+    try {
+        val activity = context as? Activity ?: return
+        if (enable) activity.startLockTask() else activity.stopLockTask()
+    } catch (_: Exception) {
+        // Safe guard if lock task isn't allowed
+    }
+}
+
 @Composable
 fun AriseFocusScreen(initialPenaltyApp: String? = null) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
     var state by remember {
-        mutableStateOf(
-            FocusUiState(
-                mode = if (initialPenaltyApp != null) SystemMode.PENALTY else SystemMode.STANDBY,
-                interceptedAppName = initialPenaltyApp
-            )
-        )
+        val mins = FocusBlockPrefs.getTotalMinutes(context)
+        val level = FocusBlockPrefs.getLevel(context)
+        val quests = FocusBlockPrefs.getQuests(context)
+        val streak = FocusBlockPrefs.getStreak(context)
+        val savedSealed = FocusBlockPrefs.getSealedPackages(context)
+        val installed = FocusBlockPrefs.loadInstalledApps(context)
+        FocusUiState(
+            mode = if (initialPenaltyApp != null) SystemMode.PENALTY else SystemMode.STANDBY,
+            playerLevel = level,
+            xpProgress = ((mins % 60) / 60f).coerceIn(0f, 1f),
+            completedQuests = quests,
+            streakDays = streak,
+            totalFocusMinutes = mins,
+            installedApps = installed,
+            sealedPackages = savedSealed,
+            interceptedAppName = initialPenaltyApp
+        ).let { mutableStateOf(it) }
     }
 
     val rawPalette = paletteForMode(state.mode)
@@ -136,20 +185,44 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
         )
     }
 
-    LaunchedEffect(state.mode, state.remainingSeconds) {
-        if (state.mode == SystemMode.ARISE_ACTIVE && state.remainingSeconds > 0) {
+    fun recordSessionMinutes(minutesEarned: Int) {
+        if (minutesEarned <= 0) return
+        val newTotal = state.totalFocusMinutes + minutesEarned
+        val newQuests = state.completedQuests + 1
+        val newLevel = 1 + (newTotal / 60)
+        val newStreak = if (state.streakDays == 0) 1 else state.streakDays
+        FocusBlockPrefs.saveProgress(context, newLevel, newQuests, newStreak, newTotal)
+        state = state.copy(
+            totalFocusMinutes = newTotal,
+            completedQuests = newQuests,
+            playerLevel = newLevel,
+            streakDays = newStreak,
+            xpProgress = ((newTotal % 60) / 60f).coerceIn(0f, 1f)
+        )
+    }
+
+    // Active Focus Clock (supports both Timer countdown and Stopwatch count-up)
+    LaunchedEffect(state.mode, state.clockMode, state.remainingSeconds, state.elapsedStopwatchSeconds) {
+        if (state.mode != SystemMode.ARISE_ACTIVE) return@LaunchedEffect
+
+        if (state.clockMode == ClockMode.TIMER) {
+            if (state.remainingSeconds > 0) {
+                delay(1000L)
+                state = state.copy(remainingSeconds = state.remainingSeconds - 1)
+            } else {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                FocusBlockPrefs.setActive(context, false, state.sealedPackages, state.strictLockEnabled)
+                setDndQuietMode(context, false)
+                toggleScreenPin(context, false)
+                recordSessionMinutes(state.selectedMinutes)
+                state = state.copy(
+                    mode = SystemMode.STANDBY,
+                    remainingSeconds = state.selectedMinutes * 60
+                )
+            }
+        } else {
             delay(1000L)
-            state = state.copy(remainingSeconds = state.remainingSeconds - 1)
-        } else if (state.mode == SystemMode.ARISE_ACTIVE && state.remainingSeconds == 0) {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            FocusBlockPrefs.setActive(context, false, emptySet())
-            state = state.copy(
-                mode = SystemMode.STANDBY,
-                playerLevel = state.playerLevel + 1,
-                completedQuests = state.completedQuests + 1,
-                totalFocusMinutes = state.totalFocusMinutes + state.selectedMinutes,
-                remainingSeconds = state.selectedMinutes * 60
-            )
+            state = state.copy(elapsedStopwatchSeconds = state.elapsedStopwatchSeconds + 1)
         }
     }
 
@@ -162,27 +235,39 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
     }
 
     if (state.showAddAppDialog) {
-        AddTargetDialog(
+        InstalledAppPickerDialog(
+            installedApps = state.installedApps,
+            sealedPackages = state.sealedPackages,
             palette = palette,
             onDismiss = { state = state.copy(showAddAppDialog = false) },
-            onAddApp = { newApp ->
-                val exists = state.blockedApps.any {
-                    it.packageName.equals(newApp.packageName, ignoreCase = true)
+            onToggleSeal = { app ->
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                val updated = state.sealedPackages.toMutableSet()
+                if (updated.contains(app.packageName)) updated.remove(app.packageName) else updated.add(app.packageName)
+                FocusBlockPrefs.saveSealedPackages(context, updated)
+                if (state.mode == SystemMode.ARISE_ACTIVE) {
+                    FocusBlockPrefs.setActive(context, true, updated, state.strictLockEnabled)
                 }
-                if (!exists) {
-                    val updated = listOf(newApp) + state.blockedApps
-                    state = state.copy(blockedApps = updated, showAddAppDialog = false)
-                    if (state.mode == SystemMode.ARISE_ACTIVE) {
-                        FocusBlockPrefs.setActive(
-                            context,
-                            true,
-                            updated.filter { it.isBlocked }.map { it.packageName }.toSet()
-                        )
-                    }
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                } else {
-                    state = state.copy(showAddAppDialog = false)
-                }
+                state = state.copy(sealedPackages = updated)
+            }
+        )
+    }
+
+    if (state.showResetDialog) {
+        ResetProgressDialog(
+            palette = palette,
+            onDismiss = { state = state.copy(showResetDialog = false) },
+            onConfirmReset = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                FocusBlockPrefs.resetProgress(context)
+                state = state.copy(
+                    playerLevel = 1,
+                    xpProgress = 0f,
+                    completedQuests = 0,
+                    streakDays = 0,
+                    totalFocusMinutes = 0,
+                    showResetDialog = false
+                )
             }
         )
     }
@@ -250,7 +335,7 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                 horizontalAlignment = Alignment.End
             ) {
                 Text(
-                    text = if (state.mode == SystemMode.ARISE_ACTIVE) "SHADOW LOCKED" else "TAP FOR RANKS",
+                    text = if (state.mode == SystemMode.ARISE_ACTIVE) "DND + LOCKED" else "TAP FOR RANKS",
                     color = SystemColors.TextSecondary,
                     fontSize = 9.sp,
                     letterSpacing = 1.4.sp
@@ -286,22 +371,52 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                     AriseTab.QUEST -> QuestTabContent(
                         state = state,
                         palette = palette,
+                        onSelectClockMode = { mode ->
+                            if (state.mode == SystemMode.STANDBY) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                state = state.copy(clockMode = mode)
+                            }
+                        },
+                        onSelectMinutes = { mins ->
+                            if (state.mode == SystemMode.STANDBY) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                state = state.copy(selectedMinutes = mins, remainingSeconds = mins * 60)
+                            }
+                        },
+                        onToggleStrictLock = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            state = state.copy(strictLockEnabled = !state.strictLockEnabled)
+                        },
                         onActionClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             when (state.mode) {
                                 SystemMode.STANDBY -> {
-                                    val pkgs = state.blockedApps
-                                        .filter { it.isBlocked }
-                                        .map { it.packageName }
-                                        .toSet()
-                                    FocusBlockPrefs.setActive(context, true, pkgs)
+                                    FocusBlockPrefs.setActive(
+                                        context,
+                                        true,
+                                        state.sealedPackages,
+                                        state.strictLockEnabled
+                                    )
+                                    setDndQuietMode(context, true)
+                                    if (state.strictLockEnabled) toggleScreenPin(context, true)
                                     state = state.copy(mode = SystemMode.ARISE_ACTIVE)
                                 }
                                 SystemMode.ARISE_ACTIVE -> {
-                                    FocusBlockPrefs.setActive(context, false, emptySet())
+                                    FocusBlockPrefs.setActive(
+                                        context,
+                                        false,
+                                        state.sealedPackages,
+                                        state.strictLockEnabled
+                                    )
+                                    setDndQuietMode(context, false)
+                                    toggleScreenPin(context, false)
+                                    if (state.clockMode == ClockMode.STOPWATCH && state.elapsedStopwatchSeconds >= 60) {
+                                        recordSessionMinutes(state.elapsedStopwatchSeconds / 60)
+                                    }
                                     state = state.copy(
                                         mode = SystemMode.STANDBY,
-                                        remainingSeconds = state.selectedMinutes * 60
+                                        remainingSeconds = state.selectedMinutes * 60,
+                                        elapsedStopwatchSeconds = 0
                                     )
                                 }
                                 SystemMode.PENALTY -> {
@@ -312,35 +427,21 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                                 }
                             }
                         },
-                        onToggleApp = { app ->
+                        onUnsealApp = { app ->
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            val updated = state.blockedApps.map {
-                                if (it.packageName == app.packageName) it.copy(isBlocked = !it.isBlocked) else it
-                            }
-                            state = state.copy(blockedApps = updated)
+                            val updated = state.sealedPackages.toMutableSet().apply { remove(app.packageName) }
+                            FocusBlockPrefs.saveSealedPackages(context, updated)
                             if (state.mode == SystemMode.ARISE_ACTIVE) {
-                                FocusBlockPrefs.setActive(
-                                    context,
-                                    true,
-                                    updated.filter { it.isBlocked }.map { it.packageName }.toSet()
-                                )
+                                FocusBlockPrefs.setActive(context, true, updated, state.strictLockEnabled)
                             }
-                        },
-                        onRemoveApp = { app ->
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            val updated = state.blockedApps.filterNot { it.packageName == app.packageName }
-                            state = state.copy(blockedApps = updated)
-                            if (state.mode == SystemMode.ARISE_ACTIVE) {
-                                FocusBlockPrefs.setActive(
-                                    context,
-                                    true,
-                                    updated.filter { it.isBlocked }.map { it.packageName }.toSet()
-                                )
-                            }
+                            state = state.copy(sealedPackages = updated)
                         },
                         onOpenAddDialog = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            state = state.copy(showAddAppDialog = true)
+                            state = state.copy(
+                                installedApps = FocusBlockPrefs.loadInstalledApps(context),
+                                showAddAppDialog = true
+                            )
                         }
                     )
 
@@ -350,6 +451,10 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                         onOpenRankWindow = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             state = state.copy(showRankWindow = true)
+                        },
+                        onOpenResetDialog = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            state = state.copy(showResetDialog = true)
                         }
                     )
 
@@ -372,96 +477,239 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
 }
 
 @Composable
-private fun AddTargetDialog(
+private fun GlowingClockRing(
+    clockMode: ClockMode,
+    remainingSeconds: Int,
+    totalSeconds: Int,
+    elapsedStopwatchSeconds: Int,
+    isActive: Boolean,
+    palette: SystemPalette
+) {
+    val infinite = rememberInfiniteTransition(label = "ringOrbit")
+    val orbitAngle by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "orbitAngle"
+    )
+
+    val sweepFraction = if (clockMode == ClockMode.TIMER) {
+        if (totalSeconds > 0) remainingSeconds.toFloat() / totalSeconds.toFloat() else 1f
+    } else {
+        ((elapsedStopwatchSeconds % 60) / 60f).coerceAtLeast(0.08f)
+    }
+    val animatedSweep by animateFloatAsState(
+        targetValue = sweepFraction * 360f,
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        label = "ringSweep"
+    )
+
+    val displaySeconds = if (clockMode == ClockMode.TIMER) remainingSeconds else elapsedStopwatchSeconds
+    val hours = displaySeconds / 3600
+    val mins = (displaySeconds % 3600) / 60
+    val secs = displaySeconds % 60
+    val formatted = remember(hours, mins, secs) {
+        if (hours > 0) String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs)
+        else String.format(Locale.US, "%02d:%02d", mins, secs)
+    }
+
+    val glowPaint = remember {
+        AndroidPaint().apply {
+            isAntiAlias = true
+            style = AndroidPaint.Style.STROKE
+            strokeWidth = 10f
+            strokeCap = AndroidPaint.Cap.ROUND
+            maskFilter = BlurMaskFilter(18f, BlurMaskFilter.Blur.NORMAL)
+        }
+    }
+
+    Box(
+        modifier = Modifier.size(182.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val pad = 12.dp.toPx()
+            val arcSize = Size(size.width - pad * 2, size.height - pad * 2)
+            val topLeft = Offset(pad, pad)
+
+            // Faint background track ring
+            drawArc(
+                color = palette.core.copy(alpha = 0.16f),
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = 4.dp.toPx())
+            )
+
+            val startAngle = if (clockMode == ClockMode.STOPWATCH && isActive) {
+                orbitAngle - 90f
+            } else {
+                -90f
+            }
+
+            // Optical neon glow under the ring
+            drawIntoCanvas { canvas ->
+                glowPaint.color = palette.core.toArgb()
+                canvas.nativeCanvas.drawArc(
+                    topLeft.x,
+                    topLeft.y,
+                    topLeft.x + arcSize.width,
+                    topLeft.y + arcSize.height,
+                    startAngle,
+                    animatedSweep,
+                    false,
+                    glowPaint
+                )
+            }
+
+            // Sharp glowing plasma arc
+            drawArc(
+                brush = Brush.sweepGradient(
+                    colors = listOf(palette.deep, palette.core, palette.highlight, palette.filament)
+                ),
+                startAngle = startAngle,
+                sweepAngle = animatedSweep,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = clockMode.label,
+                color = palette.highlight,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp
+            )
+            GlowingText(
+                text = formatted,
+                color = palette.filament,
+                glowColor = palette.core,
+                fontSize = if (hours > 0) 28.sp else 36.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 2.sp,
+                blurRadius = 20f
+            )
+        }
+    }
+}
+
+@Composable
+private fun InstalledAppPickerDialog(
+    installedApps: List<InstalledAppInfo>,
+    sealedPackages: Set<String>,
     palette: SystemPalette,
     onDismiss: () -> Unit,
-    onAddApp: (BlockedApp) -> Unit
+    onToggleSeal: (InstalledAppInfo) -> Unit
 ) {
-    var nameInput by remember { mutableStateOf("") }
-    var pkgInput by remember { mutableStateOf("") }
-    var categoryInput by remember { mutableStateOf("Social") }
-
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = palette.highlight,
-        unfocusedBorderColor = palette.core.copy(alpha = 0.45f),
-        focusedTextColor = SystemColors.TextPrimary,
-        unfocusedTextColor = SystemColors.TextPrimary,
-        focusedLabelColor = palette.highlight,
-        unfocusedLabelColor = SystemColors.TextSecondary,
-        cursorColor = palette.highlight
-    )
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(installedApps, query) {
+        if (query.isBlank()) installedApps
+        else installedApps.filter {
+            it.label.contains(query, ignoreCase = true) || it.packageName.contains(query, ignoreCase = true)
+        }
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         SystemGlassPanel(palette = palette, enableSpringTilt = false) {
-            SystemHeaderRow(title = "ADD TARGET", palette = palette)
+            SystemHeaderRow(title = "INSTALLED APPS", palette = palette)
 
-            Text(
-                text = "QUICK PRESETS",
-                color = SystemColors.TextSecondary,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.6.sp
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Search installed apps", fontSize = 12.sp) },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = palette.highlight,
+                    unfocusedBorderColor = palette.core.copy(alpha = 0.45f),
+                    focusedTextColor = SystemColors.TextPrimary,
+                    unfocusedTextColor = SystemColors.TextPrimary,
+                    focusedLabelColor = palette.highlight,
+                    unfocusedLabelColor = SystemColors.TextSecondary,
+                    cursorColor = palette.highlight
+                ),
+                modifier = Modifier.fillMaxWidth()
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .heightIn(max = 310.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                quickAddPresets.forEach { preset ->
-                    Box(
+                items(filtered, key = { it.packageName }) { app ->
+                    val isSealed = sealedPackages.contains(app.packageName)
+                    Row(
                         modifier = Modifier
-                            .border(0.8.dp, palette.core.copy(alpha = 0.7f))
-                            .background(palette.core.copy(alpha = 0.14f))
-                            .clickable {
-                                nameInput = preset.label
-                                pkgInput = preset.packageName
-                                categoryInput = preset.category
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .fillMaxWidth()
+                            .border(
+                                0.8.dp,
+                                if (isSealed) palette.highlight else SystemColors.WireframeBorder.copy(alpha = 0.25f)
+                            )
+                            .background(if (isSealed) palette.core.copy(alpha = 0.2f) else Color.Transparent)
+                            .clickable { onToggleSeal(app) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = preset.label,
-                            color = palette.filament,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = app.label,
+                                color = palette.filament,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = app.packageName,
+                                color = SystemColors.TextSecondary,
+                                fontSize = 9.sp
+                            )
+                        }
+                        GlowingText(
+                            text = if (isSealed) "SEALED" else "+ SEAL",
+                            color = if (isSealed) palette.highlight else SystemColors.TextSecondary,
+                            glowColor = if (isSealed) palette.core else Color.Transparent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            blurRadius = 8f
                         )
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
+            AriseSpringButton(label = "DONE", palette = palette, onClick = onDismiss)
+        }
+    }
+}
 
-            OutlinedTextField(
-                value = nameInput,
-                onValueChange = { nameInput = it },
-                label = { Text("App Name", fontSize = 12.sp) },
-                singleLine = true,
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth()
+@Composable
+private fun ResetProgressDialog(
+    palette: SystemPalette,
+    onDismiss: () -> Unit,
+    onConfirmReset: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        SystemGlassPanel(palette = paletteForMode(SystemMode.PENALTY), enableSpringTilt = false) {
+            SystemHeaderRow(title = "WARNING", palette = paletteForMode(SystemMode.PENALTY))
+            Text(
+                text = "Reset all Player progress, Level, Streak, Quests, and total sealed time back to zero?",
+                color = SystemColors.TextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
-                value = pkgInput,
-                onValueChange = { pkgInput = it },
-                label = { Text("Package (e.g. com.discord)", fontSize = 12.sp) },
-                singleLine = true,
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
-                value = categoryInput,
-                onValueChange = { categoryInput = it },
-                label = { Text("Category", fontSize = 12.sp) },
-                singleLine = true,
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
+            Spacer(modifier = Modifier.height(16.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -469,50 +717,29 @@ private fun AddTargetDialog(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .border(0.9.dp, palette.core.copy(alpha = 0.5f))
+                        .border(0.9.dp, palette.core.copy(alpha = 0.55f))
                         .clickable { onDismiss() }
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "CANCEL",
-                        color = SystemColors.TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.5.sp
-                    )
+                    Text("CANCEL", color = SystemColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .border(1.1.dp, palette.highlight)
-                        .background(palette.core.copy(alpha = 0.25f))
-                        .clickable {
-                            val cleanName = nameInput.trim()
-                            val cleanPkg = pkgInput.trim()
-                            if (cleanName.isNotEmpty() && cleanPkg.isNotEmpty()) {
-                                onAddApp(
-                                    BlockedApp(
-                                        packageName = cleanPkg,
-                                        label = cleanName,
-                                        category = categoryInput.trim().ifEmpty { "Custom" },
-                                        isBlocked = true,
-                                        isCustom = true
-                                    )
-                                )
-                            }
-                        }
+                        .border(1.1.dp, SystemColors.PenaltyRed)
+                        .background(SystemColors.PenaltyRed.copy(alpha = 0.25f))
+                        .clickable { onConfirmReset() }
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     GlowingText(
-                        text = "SEAL",
-                        color = palette.filament,
-                        glowColor = palette.core,
+                        text = "RESET",
+                        color = Color.White,
+                        glowColor = SystemColors.PenaltyRed,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 2.sp,
-                        blurRadius = 10f
+                        blurRadius = 12f
                     )
                 }
             }
@@ -570,11 +797,7 @@ private fun RankWindowDialog(
                 }
             }
             Spacer(modifier = Modifier.height(14.dp))
-            AriseSpringButton(
-                label = "CLOSE",
-                palette = palette,
-                onClick = onDismiss
-            )
+            AriseSpringButton(label = "CLOSE", palette = palette, onClick = onDismiss)
         }
     }
 }
@@ -583,16 +806,14 @@ private fun RankWindowDialog(
 private fun QuestTabContent(
     state: FocusUiState,
     palette: SystemPalette,
+    onSelectClockMode: (ClockMode) -> Unit,
+    onSelectMinutes: (Int) -> Unit,
+    onToggleStrictLock: () -> Unit,
     onActionClick: () -> Unit,
-    onToggleApp: (BlockedApp) -> Unit,
-    onRemoveApp: (BlockedApp) -> Unit,
+    onUnsealApp: (InstalledAppInfo) -> Unit,
     onOpenAddDialog: () -> Unit
 ) {
-    val minutes = state.remainingSeconds / 60
-    val seconds = state.remainingSeconds % 60
-    val formattedTime = remember(minutes, seconds) {
-        String.format(Locale.US, "%02d:%02d", minutes, seconds)
-    }
+    val sealedApps = state.sealedInstalledApps
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -636,7 +857,7 @@ private fun QuestTabContent(
                                     ) {
                                         append(state.interceptedAppName ?: "this app")
                                     }
-                                    append(" is sealed. Failure to comply may result in a ")
+                                    append(" is sealed. App switching is disabled. Failure to comply may result in a ")
                                     withStyle(
                                         SpanStyle(
                                             color = SystemColors.PenaltyRed,
@@ -653,42 +874,107 @@ private fun QuestTabContent(
                                 textAlign = TextAlign.Center
                             )
                         } else {
-                            GlowingText(
-                                text = "GOAL",
-                                color = palette.filament,
-                                glowColor = palette.core,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 2.4.sp,
-                                textDecoration = TextDecoration.Underline,
-                                blurRadius = 12f
+                            // TIMER | STOPWATCH Segmented Toggle
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(0.8.dp, palette.core.copy(alpha = 0.55f)),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                ClockMode.entries.forEach { cm ->
+                                    val selected = state.clockMode == cm
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .background(if (selected) palette.core.copy(alpha = 0.28f) else Color.Transparent)
+                                            .clickable { onSelectClockMode(cm) }
+                                            .padding(vertical = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        GlowingText(
+                                            text = cm.label,
+                                            color = if (selected) palette.filament else SystemColors.TextSecondary,
+                                            glowColor = if (selected) palette.core else Color.Transparent,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.8.sp,
+                                            blurRadius = 10f
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            GlowingClockRing(
+                                clockMode = state.clockMode,
+                                remainingSeconds = state.remainingSeconds,
+                                totalSeconds = state.selectedMinutes * 60,
+                                elapsedStopwatchSeconds = state.elapsedStopwatchSeconds,
+                                isActive = mode == SystemMode.ARISE_ACTIVE,
+                                palette = palette
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            GlowingText(
-                                text = formattedTime,
-                                color = palette.filament,
-                                glowColor = palette.core,
-                                fontSize = 48.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = FontFamily.Monospace,
-                                letterSpacing = 3.sp,
-                                blurRadius = 24f
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = if (mode == SystemMode.ARISE_ACTIVE) {
-                                    "Distraction gates sealed. Drag this window for spring recoil."
-                                } else {
-                                    "You have acquired the qualifications to be a Player. Will you accept?"
-                                },
-                                color = SystemColors.TextSecondary,
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp,
-                                textAlign = TextAlign.Center
-                            )
+
+                            if (state.clockMode == ClockMode.TIMER && mode == SystemMode.STANDBY) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    listOf(15, 25, 45, 60).forEach { mins ->
+                                        val isPicked = state.selectedMinutes == mins
+                                        Box(
+                                            modifier = Modifier
+                                                .border(
+                                                    0.8.dp,
+                                                    if (isPicked) palette.highlight else palette.core.copy(alpha = 0.35f)
+                                                )
+                                                .background(if (isPicked) palette.core.copy(alpha = 0.26f) else Color.Transparent)
+                                                .clickable { onSelectMinutes(mins) }
+                                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                                        ) {
+                                            Text(
+                                                text = "${mins}m",
+                                                color = if (isPicked) palette.filament else SystemColors.TextSecondary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Strict Lock (disable switching apps + DND) toggle
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(0.7.dp, palette.core.copy(alpha = 0.4f))
+                                    .clickable { onToggleStrictLock() }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "STRICT LOCK + DND",
+                                    color = SystemColors.TextSecondary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.4.sp
+                                )
+                                GlowingText(
+                                    text = if (state.strictLockEnabled) "ON" else "OFF",
+                                    color = if (state.strictLockEnabled) palette.highlight else SystemColors.TextSecondary,
+                                    glowColor = if (state.strictLockEnabled) palette.core else Color.Transparent,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    blurRadius = 8f
+                                )
+                            }
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
                         AriseSpringButton(
                             label = when (mode) {
@@ -704,7 +990,7 @@ private fun QuestTabContent(
             }
         }
 
-        // Section header with + ADD APP button
+        // Only shows ACTUALLY INSTALLED apps that are currently SEALED
         item(key = "apps_header") {
             Row(
                 modifier = Modifier
@@ -714,7 +1000,7 @@ private fun QuestTabContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 GlowingText(
-                    text = "SEALED TARGETS (${state.blockedApps.count { it.isBlocked }})",
+                    text = "SEALED APPS (${sealedApps.size})",
                     color = palette.highlight,
                     glowColor = palette.core,
                     fontSize = 11.sp,
@@ -742,18 +1028,142 @@ private fun QuestTabContent(
             }
         }
 
-        items(
-            items = state.blockedApps,
-            key = { it.packageName }
-        ) { app ->
-            Box(modifier = Modifier.padding(horizontal = 8.dp)) {
-                BlockedAppRow(
-                    app = app,
-                    palette = palette,
-                    onToggle = { onToggleApp(app) },
-                    onRemove = if (app.isCustom) { { onRemoveApp(app) } } else null
+        if (sealedApps.isEmpty()) {
+            item(key = "empty_sealed") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                        .border(0.8.dp, palette.core.copy(alpha = 0.35f))
+                        .background(palette.glassMid)
+                        .padding(18.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No apps sealed yet. Tap + ADD APP to pick from apps installed on your device.",
+                        color = SystemColors.TextSecondary,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        } else {
+            items(sealedApps, key = { it.packageName }) { app ->
+                Box(modifier = Modifier.padding(horizontal = 8.dp)) {
+                    SealedInstalledAppCard(
+                        app = app,
+                        palette = palette,
+                        onUnseal = { onUnsealApp(app) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SealedInstalledAppCard(
+    app: InstalledAppInfo,
+    palette: SystemPalette,
+    onUnseal: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.96f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "appRowScale"
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .drawBehind {
+                val tick = 9.dp.toPx()
+                val stroke = 2.dp.toPx()
+                drawLine(palette.highlight, Offset(0f, 0f), Offset(tick, 0f), stroke)
+                drawLine(palette.highlight, Offset(0f, 0f), Offset(0f, tick), stroke)
+                drawLine(palette.highlight, Offset(size.width, size.height), Offset(size.width - tick, size.height), stroke)
+                drawLine(palette.highlight, Offset(size.width, size.height), Offset(size.width, size.height - tick), stroke)
+            }
+            .border(0.9.dp, palette.core.copy(alpha = 0.85f))
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(palette.deep.copy(alpha = 0.32f), palette.glassTop, palette.glassMid)
+                )
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onUnseal
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .border(1.dp, palette.highlight.copy(alpha = 0.9f))
+                    .background(palette.core.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center
+            ) {
+                GlowingText(
+                    text = app.label.take(1).uppercase(Locale.US),
+                    color = palette.filament,
+                    glowColor = palette.core,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Black,
+                    blurRadius = 10f
                 )
             }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                GlowingText(
+                    text = app.label,
+                    color = palette.filament,
+                    glowColor = palette.core.copy(alpha = 0.6f),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    blurRadius = 8f
+                )
+                Text(
+                    text = app.packageName,
+                    color = SystemColors.TextSecondary,
+                    fontSize = 9.sp
+                )
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .border(0.8.dp, palette.highlight.copy(alpha = 0.85f))
+                .background(palette.core.copy(alpha = 0.26f))
+                .padding(horizontal = 9.dp, vertical = 4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .background(palette.highlight, CircleShape)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            GlowingText(
+                text = "SEALED ×",
+                color = palette.filament,
+                glowColor = palette.core,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp,
+                blurRadius = 8f
+            )
         }
     }
 }
@@ -762,10 +1172,11 @@ private fun QuestTabContent(
 private fun GrowthTabContent(
     state: FocusUiState,
     palette: SystemPalette,
-    onOpenRankWindow: () -> Unit
+    onOpenRankWindow: () -> Unit,
+    onOpenResetDialog: () -> Unit
 ) {
     val stats = remember(state.playerLevel) { defaultPlayerStats(state.playerLevel) }
-    val chartPoints = remember { defaultGrowthHistory() }
+    val chartPoints = remember(state.totalFocusMinutes) { defaultGrowthHistory(state.totalFocusMinutes) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -828,6 +1239,29 @@ private fun GrowthTabContent(
                     StatProgressRow(stat = stat, palette = palette)
                     Spacer(modifier = Modifier.height(10.dp))
                 }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Reset Progress Button
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, SystemColors.PenaltyRed.copy(alpha = 0.85f))
+                        .background(SystemColors.PenaltyRed.copy(alpha = 0.14f))
+                        .clickable { onOpenResetDialog() }
+                        .padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GlowingText(
+                        text = "RESET PROGRESS",
+                        color = Color(0xFFFFD6DC),
+                        glowColor = SystemColors.PenaltyRed,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 2.sp,
+                        blurRadius = 12f
+                    )
+                }
             }
         }
 
@@ -877,7 +1311,7 @@ private fun GlowingGrowthChart(
     points: List<GrowthPoint>,
     palette: SystemPalette
 ) {
-    val maxVal = (points.maxOfOrNull { it.minutes } ?: 100f).coerceAtLeast(1f)
+    val maxVal = (points.maxOfOrNull { it.minutes } ?: 10f).coerceAtLeast(1f)
     val glowPaint = remember {
         AndroidPaint().apply {
             isAntiAlias = true
@@ -1270,160 +1704,5 @@ private fun AriseSpringButton(
             letterSpacing = 3.sp,
             blurRadius = 16f
         )
-    }
-}
-
-@Composable
-private fun BlockedAppRow(
-    app: BlockedApp,
-    palette: SystemPalette,
-    onToggle: () -> Unit,
-    onRemove: (() -> Unit)? = null
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.96f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "appRowScale"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (app.isBlocked) palette.core.copy(alpha = 0.85f) else SystemColors.WireframeBorder.copy(alpha = 0.22f),
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "appRowBorder"
-    )
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .drawBehind {
-                // Beveled HUD corner ticks for a crisp Solo Leveling target-slot look
-                if (app.isBlocked) {
-                    val tick = 9.dp.toPx()
-                    val stroke = 2.dp.toPx()
-                    drawLine(palette.highlight, Offset(0f, 0f), Offset(tick, 0f), stroke)
-                    drawLine(palette.highlight, Offset(0f, 0f), Offset(0f, tick), stroke)
-                    drawLine(palette.highlight, Offset(size.width, size.height), Offset(size.width - tick, size.height), stroke)
-                    drawLine(palette.highlight, Offset(size.width, size.height), Offset(size.width, size.height - tick), stroke)
-                }
-            }
-            .border(0.9.dp, borderColor)
-            .background(
-                if (app.isBlocked) {
-                    Brush.horizontalGradient(
-                        colors = listOf(palette.deep.copy(alpha = 0.32f), palette.glassTop, palette.glassMid)
-                    )
-                } else {
-                    Brush.horizontalGradient(
-                        colors = listOf(Color(0x55061020), Color(0x44040A14))
-                    )
-                }
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onToggle
-            )
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
-        ) {
-            // Left beveled energy sigil badge
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .border(
-                        1.dp,
-                        if (app.isBlocked) palette.highlight.copy(alpha = 0.9f) else SystemColors.WireframeBorder.copy(alpha = 0.25f)
-                    )
-                    .background(if (app.isBlocked) palette.core.copy(alpha = 0.22f) else Color.Transparent),
-                contentAlignment = Alignment.Center
-            ) {
-                GlowingText(
-                    text = app.label.take(1).uppercase(Locale.US),
-                    color = if (app.isBlocked) palette.filament else SystemColors.TextSecondary,
-                    glowColor = if (app.isBlocked) palette.core else Color.Transparent,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Black,
-                    blurRadius = 10f
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                GlowingText(
-                    text = app.label,
-                    color = if (app.isBlocked) palette.filament else SystemColors.TextSecondary,
-                    glowColor = if (app.isBlocked) palette.core.copy(alpha = 0.6f) else Color.Transparent,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    blurRadius = 8f
-                )
-                Text(
-                    text = if (app.isCustom) "${app.category.uppercase(Locale.US)} • CUSTOM" else app.category.uppercase(Locale.US),
-                    color = SystemColors.TextSecondary,
-                    fontSize = 9.sp,
-                    letterSpacing = 1.4.sp
-                )
-            }
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // Status pill with glowing dot
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .border(0.8.dp, if (app.isBlocked) palette.highlight.copy(alpha = 0.85f) else SystemColors.WireframeBorder.copy(alpha = 0.25f))
-                    .background(if (app.isBlocked) palette.core.copy(alpha = 0.26f) else Color.Transparent)
-                    .padding(horizontal = 9.dp, vertical = 4.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .background(
-                            if (app.isBlocked) palette.highlight else SystemColors.TextSecondary.copy(alpha = 0.45f),
-                            CircleShape
-                        )
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                GlowingText(
-                    text = if (app.isBlocked) "SEALED" else "OPEN",
-                    color = if (app.isBlocked) palette.filament else SystemColors.TextSecondary,
-                    glowColor = if (app.isBlocked) palette.core else Color.Transparent,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.3.sp,
-                    blurRadius = 8f
-                )
-            }
-
-            if (onRemove != null) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .border(0.8.dp, SystemColors.PenaltyRed.copy(alpha = 0.65f))
-                        .clickable { onRemove() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "×",
-                        color = SystemColors.PenaltyRed,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
     }
 }
