@@ -18,6 +18,26 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Restore or create persistent signing keystore
+        uses: actions/cache@v4
+        id: keystore-cache
+        with:
+          path: app/arise-dev.keystore
+          key: arise-focus-signing-key-v1
+
+      - name: Generate keystore if first run
+        if: steps.keystore-cache.outputs.cache-hit != 'true'
+        run: |
+          keytool -genkeypair -v \
+            -keystore app/arise-dev.keystore \
+            -storepass arisefocusdev \
+            -alias arisedev \
+            -keypass arisefocusdev \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=AriseFocus, OU=System, O=Arise, L=Ludhiana, ST=Punjab, C=IN"
+
       - name: Setup Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:

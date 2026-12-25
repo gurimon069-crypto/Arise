@@ -4,6 +4,9 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val ciBuildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 2
+val devKeystore = file("arise-dev.keystore")
+
 android {
     namespace = "com.arise.focus"
     compileSdk = 34
@@ -12,11 +15,27 @@ android {
         applicationId = "com.arise.focus"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = ciBuildNumber
+        versionName = "1.1.$ciBuildNumber"
+    }
+
+    signingConfigs {
+        if (devKeystore.exists()) {
+            getByName("debug") {
+                storeFile = devKeystore
+                storePassword = System.getenv("ARISE_STORE_PASS") ?: "arisefocusdev"
+                keyAlias = System.getenv("ARISE_KEY_ALIAS") ?: "arisedev"
+                keyPassword = System.getenv("ARISE_KEY_PASS") ?: "arisefocusdev"
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            if (devKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("debug")
+            }
+        }
         release {
             isMinifyEnabled = false
         }
@@ -33,6 +52,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
