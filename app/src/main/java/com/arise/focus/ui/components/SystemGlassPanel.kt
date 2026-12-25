@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,9 +62,50 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arise.focus.ui.theme.SystemColors
-import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.random.Random
+
+@Immutable
+private data class GlitchShard(
+    val yFraction: Float,
+    val heightDp: Float,
+    val widthDp: Float,
+    val xOffsetDp: Float,
+    val isWhiteFlash: Boolean,
+    val alpha: Float
+)
+
+@Immutable
+private data class SideGlitchState(
+    val notchShiftDp: Float = 0f,
+    val bendUpperFraction: Float = 0.25f,
+    val bendMidFraction: Float = 0.52f,
+    val bendLowerFraction: Float = 0.72f,
+    val shards: List<GlitchShard> = emptyList()
+)
+
+private fun randomGlitchBurst(): SideGlitchState {
+    val shardCount = Random.nextInt(1, 5)
+    val shards = List(shardCount) {
+        GlitchShard(
+            yFraction = Random.nextFloat() * 0.72f + 0.12f,
+            heightDp = Random.nextFloat() * 26f + 6f,
+            widthDp = Random.nextFloat() * 4.5f + 2f,
+            xOffsetDp = (Random.nextFloat() - 0.5f) * 14f,
+            isWhiteFlash = Random.nextFloat() > 0.62f,
+            alpha = Random.nextFloat() * 0.55f + 0.42f
+        )
+    }
+    return SideGlitchState(
+        notchShiftDp = (Random.nextFloat() - 0.5f) * 10f,
+        bendUpperFraction = Random.nextFloat() * 0.12f + 0.18f,
+        bendMidFraction = Random.nextFloat() * 0.14f + 0.44f,
+        bendLowerFraction = Random.nextFloat() * 0.12f + 0.68f,
+        shards = shards
+    )
+}
 
 @Composable
 fun GlowingText(
@@ -142,6 +185,35 @@ fun SystemGlassPanel(
         label = "railPulse"
     )
 
+    // Independent stochastic glitch states for LEFT and RIGHT rails
+    var leftGlitch by remember { mutableStateOf(SideGlitchState()) }
+    var rightGlitch by remember { mutableStateOf(SideGlitchState()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(Random.nextLong(180L, 1650L))
+            val burstFrames = Random.nextInt(1, 4)
+            repeat(burstFrames) {
+                leftGlitch = randomGlitchBurst()
+                delay(Random.nextLong(35L, 110L))
+            }
+            leftGlitch = SideGlitchState()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        delay(Random.nextLong(90L, 700L)) // Desync start from left rail
+        while (true) {
+            delay(Random.nextLong(220L, 1800L))
+            val burstFrames = Random.nextInt(1, 4)
+            repeat(burstFrames) {
+                rightGlitch = randomGlitchBurst()
+                delay(Random.nextLong(30L, 105L))
+            }
+            rightGlitch = SideGlitchState()
+        }
+    }
+
     var targetTiltX by remember { mutableFloatStateOf(0f) }
     var targetTiltY by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
@@ -171,7 +243,6 @@ fun SystemGlassPanel(
         label = "panelDragScale"
     )
 
-    // Outer padding gives optical neon BlurMaskFilter room to fade smoothly to 0% alpha
     Box(
         modifier = modifier
             .padding(vertical = 18.dp, horizontal = 8.dp)
@@ -275,7 +346,6 @@ fun SystemGlassPanel(
                         blendMode = BlendMode.Plus
                     )
 
-                    // Flowing caustic ribbon waves across glass interior
                     for (band in 0..2) {
                         val path = Path()
                         val yBase = h * (0.24f + band * 0.27f)
@@ -295,12 +365,10 @@ fun SystemGlassPanel(
                         )
                     }
 
-                    // 3. True Gaussian Neon Plasma Rails (Top & Bottom) — smooth optical fadeout!
+                    // 3. Gaussian Neon Plasma Rails (Top & Bottom)
                     fun drawAnimePlasmaRail(yTop: Float, flowProgress: Float) {
                         drawIntoCanvas { canvas ->
                             val nc = canvas.nativeCanvas
-
-                            // Wide outer optical bloom (no hard box edges!)
                             glowPaintOuter.color = animatedAccent.copy(alpha = 0.58f * pulse).toArgb()
                             nc.drawRoundRect(
                                 -overhang + 4f,
@@ -311,8 +379,6 @@ fun SystemGlassPanel(
                                 10f,
                                 glowPaintOuter
                             )
-
-                            // Tight electric mid-aura
                             glowPaintMid.color = animatedAccent.copy(alpha = 0.92f).toArgb()
                             nc.drawRoundRect(
                                 -overhang,
@@ -325,7 +391,6 @@ fun SystemGlassPanel(
                             )
                         }
 
-                        // Razor-sharp beveled sapphire bar
                         val bar = Path().apply {
                             moveTo(-overhang, yTop + railH * 0.25f)
                             lineTo(-overhang + 6.dp.toPx(), yTop)
@@ -350,7 +415,6 @@ fun SystemGlassPanel(
                             )
                         )
 
-                        // Animated caustic energy pulse traveling cleanly along the bar
                         val surgeX = (w + overhang * 2) * flowProgress - overhang
                         val surgeW = w * 0.28f
                         drawRect(
@@ -370,7 +434,6 @@ fun SystemGlassPanel(
                             blendMode = BlendMode.Plus
                         )
 
-                        // Crisp white filament core
                         drawLine(
                             color = SystemColors.PlasmaWhite.copy(alpha = 0.92f),
                             start = Offset(-overhang + 8.dp.toPx(), yTop + railH * 0.45f),
@@ -382,24 +445,26 @@ fun SystemGlassPanel(
                     drawAnimePlasmaRail(yTop = 0f, flowProgress = railFlow)
                     drawAnimePlasmaRail(yTop = h - railH, flowProgress = 1f - railFlow)
 
-                    // 4. Crisp Glitched Anime Side Conduits with soft Gaussian glow
-                    val glitchSpike = abs(sin(causticTime * 5.2f)) > 0.88f
-                    val shift = if (glitchSpike) 3.5.dp.toPx() * sin(causticTime * 19f) else 0f
-
-                    fun drawSideRail(isLeft: Boolean) {
+                    // 4. Independent Stochastic Glitched Side Rails
+                    fun drawSideRail(isLeft: Boolean, glitch: SideGlitchState) {
                         val edgeX = if (isLeft) 0f else w
                         val dir = if (isLeft) 1f else -1f
                         val inset = 6.dp.toPx()
+                        val shiftPx = glitch.notchShiftDp.dp.toPx()
+
+                        val upperY = h * glitch.bendUpperFraction
+                        val midY = h * glitch.bendMidFraction
+                        val lowerY = h * glitch.bendLowerFraction
 
                         val contour = Path().apply {
                             moveTo(edgeX, railH)
                             lineTo(edgeX + dir * (inset + 5.dp.toPx()), railH + 9.dp.toPx())
-                            lineTo(edgeX + dir * (inset + 5.dp.toPx()), h * 0.25f)
-                            lineTo(edgeX + dir * inset, h * 0.28f)
-                            lineTo(edgeX + dir * inset, h * 0.52f)
-                            lineTo(edgeX + dir * (inset + 6.dp.toPx() + shift * 0.35f), h * 0.55f)
-                            lineTo(edgeX + dir * (inset + 6.dp.toPx() + shift * 0.35f), h * 0.72f)
-                            lineTo(edgeX + dir * inset, h * 0.76f)
+                            lineTo(edgeX + dir * (inset + 5.dp.toPx()), upperY)
+                            lineTo(edgeX + dir * inset, upperY + 10.dp.toPx())
+                            lineTo(edgeX + dir * inset, midY)
+                            lineTo(edgeX + dir * (inset + 6.dp.toPx() + shiftPx), midY + 8.dp.toPx())
+                            lineTo(edgeX + dir * (inset + 6.dp.toPx() + shiftPx), lowerY)
+                            lineTo(edgeX + dir * inset, lowerY + 10.dp.toPx())
                             lineTo(edgeX + dir * inset, h - railH - 10.dp.toPx())
                             lineTo(edgeX, h - railH)
                         }
@@ -410,12 +475,12 @@ fun SystemGlassPanel(
                                 android.graphics.Path().apply {
                                     moveTo(edgeX, railH)
                                     lineTo(edgeX + dir * (inset + 5.dp.toPx()), railH + 9.dp.toPx())
-                                    lineTo(edgeX + dir * (inset + 5.dp.toPx()), h * 0.25f)
-                                    lineTo(edgeX + dir * inset, h * 0.28f)
-                                    lineTo(edgeX + dir * inset, h * 0.52f)
-                                    lineTo(edgeX + dir * (inset + 6.dp.toPx() + shift * 0.35f), h * 0.55f)
-                                    lineTo(edgeX + dir * (inset + 6.dp.toPx() + shift * 0.35f), h * 0.72f)
-                                    lineTo(edgeX + dir * inset, h * 0.76f)
+                                    lineTo(edgeX + dir * (inset + 5.dp.toPx()), upperY)
+                                    lineTo(edgeX + dir * inset, upperY + 10.dp.toPx())
+                                    lineTo(edgeX + dir * inset, midY)
+                                    lineTo(edgeX + dir * (inset + 6.dp.toPx() + shiftPx), midY + 8.dp.toPx())
+                                    lineTo(edgeX + dir * (inset + 6.dp.toPx() + shiftPx), lowerY)
+                                    lineTo(edgeX + dir * inset, lowerY + 10.dp.toPx())
                                     lineTo(edgeX + dir * inset, h - railH - 10.dp.toPx())
                                     lineTo(edgeX, h - railH)
                                 },
@@ -429,26 +494,27 @@ fun SystemGlassPanel(
                             style = Stroke(width = 1.6.dp.toPx())
                         )
 
-                        // Detached glitch shard
-                        drawRect(
-                            color = if (glitchSpike) SystemColors.PlasmaWhite else animatedAccent,
-                            alpha = if (glitchSpike) 0.9f else 0.5f * pulse,
-                            topLeft = Offset(
-                                x = edgeX + dir * (if (isLeft) -2.dp.toPx() + shift else -4.dp.toPx() - shift),
-                                y = h * (0.32f + (railFlow * 0.1f) % 0.1f)
-                            ),
-                            size = Size(3.5.dp.toPx(), 16.dp.toPx()),
-                            blendMode = BlendMode.Plus
-                        )
+                        // Draw random detached glitch shards for this side only
+                        glitch.shards.forEach { shard ->
+                            drawRect(
+                                color = if (shard.isWhiteFlash) SystemColors.PlasmaWhite else animatedAccent,
+                                alpha = shard.alpha,
+                                topLeft = Offset(
+                                    x = edgeX + dir * shard.xOffsetDp.dp.toPx() - shard.widthDp.dp.toPx() * 0.5f,
+                                    y = h * shard.yFraction
+                                ),
+                                size = Size(shard.widthDp.dp.toPx(), shard.heightDp.dp.toPx()),
+                                blendMode = BlendMode.Plus
+                            )
+                        }
                     }
 
-                    drawSideRail(isLeft = true)
-                    drawSideRail(isLeft = false)
+                    drawSideRail(isLeft = true, glitch = leftGlitch)
+                    drawSideRail(isLeft = false, glitch = rightGlitch)
                 }
             }
             .padding(horizontal = 20.dp, vertical = 22.dp)
     ) {
-        // Razor-sharp inner anime wireframe box
         Column(
             modifier = Modifier
                 .fillMaxWidth()
