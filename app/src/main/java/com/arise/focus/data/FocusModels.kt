@@ -31,6 +31,7 @@ data class PlayerStat(
 )
 
 data class RankTier(
+    val symbol: String,
     val code: String,
     val title: String,
     val minMinutes: Int,
@@ -80,13 +81,13 @@ data class FocusUiState(
 }
 
 val rankTiers = listOf(
-    RankTier("E-RANK", "Awakened Novice", 0, "Basic Distraction Seal"),
-    RankTier("D-RANK", "Gate Runner", 120, "2h Focus Threshold"),
-    RankTier("C-RANK", "Shadow Striker", 300, "5h Deep Work Unlocked"),
-    RankTier("B-RANK", "Dungeon Breaker", 720, "12h Discipline Mastery"),
-    RankTier("A-RANK", "Elite Hunter", 1500, "25h Flow State Aura"),
-    RankTier("S-RANK", "National Level", 3000, "50h Unbroken Will"),
-    RankTier("MONARCH", "Shadow Monarch", 6000, "100h Supreme Focus")
+    RankTier("Ε", "E-RANK", "Awakened Novice", 0, "Basic Distraction Seal"),
+    RankTier("Δ", "D-RANK", "Gate Runner", 120, "2h Focus Threshold"),
+    RankTier("Γ", "C-RANK", "Shadow Striker", 300, "5h Deep Work Unlocked"),
+    RankTier("Β", "B-RANK", "Dungeon Breaker", 720, "12h Discipline Mastery"),
+    RankTier("Α", "A-RANK", "Elite Hunter", 1500, "25h Flow State Aura"),
+    RankTier("Σ", "S-RANK", "National Level", 3000, "50h Unbroken Will"),
+    RankTier("Ω", "MONARCH", "Shadow Monarch", 6000, "100h Supreme Focus")
 )
 
 val achievementTitles = listOf(
@@ -111,13 +112,17 @@ fun defaultGrowthHistory(totalMinutes: Int): List<GrowthPoint> {
     )
 }
 
-fun defaultPlayerStats(level: Int): List<PlayerStat> {
-    val ratio = (level / 20f).coerceIn(0.05f, 1f)
+fun realPlayerStats(totalMinutes: Int, quests: Int, streakDays: Int): List<PlayerStat> {
+    val foc = totalMinutes / 10
+    val wil = quests
+    val intel = totalMinutes / 15
+    val agi = streakDays
+    val str = (quests + streakDays) / 2
     return listOf(
-        PlayerStat("FOC", "Focus Depth", 10 + level * 2, ratio),
-        PlayerStat("WIL", "Willpower", 8 + level * 2, (ratio * 0.92f).coerceIn(0.04f, 1f)),
-        PlayerStat("INT", "Discipline", 7 + level * 2, (ratio * 0.85f).coerceIn(0.04f, 1f)),
-        PlayerStat("AGI", "Recovery", 6 + level, (ratio * 0.76f).coerceIn(0.04f, 1f)),
-        PlayerStat("STR", "Consistency", 5 + level, (ratio * 0.7f).coerceIn(0.04f, 1f))
+        PlayerStat("FOC", "Focus Depth", foc, (foc / 50f).coerceIn(0f, 1f)),
+        PlayerStat("WIL", "Willpower", wil, (wil / 50f).coerceIn(0f, 1f)),
+        PlayerStat("INT", "Discipline", intel, (intel / 50f).coerceIn(0f, 1f)),
+        PlayerStat("AGI", "Recovery", agi, (agi / 30f).coerceIn(0f, 1f)),
+        PlayerStat("STR", "Consistency", str, (str / 40f).coerceIn(0f, 1f))
     )
 }

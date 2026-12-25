@@ -117,7 +117,7 @@ import com.arise.focus.data.PlayerStat
 import com.arise.focus.data.SystemMode
 import com.arise.focus.data.achievementTitles
 import com.arise.focus.data.defaultGrowthHistory
-import com.arise.focus.data.defaultPlayerStats
+import com.arise.focus.data.realPlayerStats
 import com.arise.focus.data.rankTiers
 import com.arise.focus.service.FocusBlockPrefs
 import com.arise.focus.ui.components.GlowingText
@@ -1442,62 +1442,111 @@ private fun RankWindowDialog(
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        SystemGlassPanel(palette = palette, enableSpringTilt = false) {
-            SystemHeaderRow(title = "RANK SYSTEM", palette = palette)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 350.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                rankTiers.forEach { tier ->
-                    val unlocked = totalMinutes >= tier.minMinutes
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(
-                                0.8.dp,
-                                if (unlocked) palette.core.copy(alpha = 0.85f) else SystemColors.WireframeBorder.copy(alpha = 0.25f)
-                            )
-                            .background(if (unlocked) palette.core.copy(alpha = 0.16f) else Color.Transparent)
-                            .padding(horizontal = 12.dp, vertical = 9.dp)
-                    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xEA020712))
+        ) {
+            SystemGlassPanel(palette = palette, enableSpringTilt = false) {
+                SystemHeaderRow(title = "RANK SYSTEM", palette = palette)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rankTiers.forEach { tier ->
+                        val unlocked = totalMinutes >= tier.minMinutes
+                        val isMonarch = tier.code == "MONARCH"
+                        val accentText = if (unlocked && isMonarch) SovereignGoldCore else if (unlocked) palette.filament else SystemColors.TextSecondary
+                        val accentGlow = if (unlocked && isMonarch) SovereignGoldGlow else if (unlocked) palette.core else Color.Transparent
+
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    0.85.dp,
+                                    if (unlocked && isMonarch) SovereignGoldCore.copy(alpha = 0.85f)
+                                    else if (unlocked) palette.core.copy(alpha = 0.85f)
+                                    else SystemColors.WireframeBorder.copy(alpha = 0.25f)
+                                )
+                                .background(
+                                    if (unlocked && isMonarch) SovereignGoldGlow.copy(alpha = 0.14f)
+                                    else if (unlocked) palette.core.copy(alpha = 0.18f)
+                                    else Color(0x88061224)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            GlowingText(
-                                text = tier.code,
-                                color = if (unlocked) palette.filament else SystemColors.TextSecondary,
-                                glowColor = if (unlocked) palette.core else Color.Transparent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                blurRadius = 10f,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = if (unlocked) "UNLOCKED" else "${tier.minMinutes / 60}H",
-                                color = if (unlocked) palette.highlight else SystemColors.TextSecondary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp,
-                                maxLines = 1
-                            )
+                            // Greek Rank Sigil Emblem
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .border(
+                                        1.dp,
+                                        if (unlocked && isMonarch) SovereignGoldCore
+                                        else if (unlocked) palette.highlight
+                                        else SystemColors.WireframeBorder.copy(alpha = 0.28f)
+                                    )
+                                    .background(
+                                        if (unlocked && isMonarch) SovereignGoldGlow.copy(alpha = 0.2f)
+                                        else if (unlocked) palette.core.copy(alpha = 0.22f)
+                                        else Color.Transparent
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                GlowingText(
+                                    text = tier.symbol,
+                                    color = accentText,
+                                    glowColor = accentGlow,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Black,
+                                    blurRadius = 12f,
+                                    maxLines = 1
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    GlowingText(
+                                        text = tier.code,
+                                        color = accentText,
+                                        glowColor = accentGlow,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        blurRadius = 10f,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = if (unlocked) "UNLOCKED" else "${tier.minMinutes / 60}H",
+                                        color = if (unlocked && isMonarch) SovereignGoldFilament
+                                        else if (unlocked) palette.highlight
+                                        else SystemColors.TextSecondary,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "${tier.title} • ${tier.perk}",
+                                    color = SystemColors.TextSecondary,
+                                    fontSize = 10.sp,
+                                    lineHeight = 14.sp
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "${tier.title} • ${tier.perk}",
-                            color = SystemColors.TextSecondary,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp
-                        )
                     }
                 }
+                Spacer(modifier = Modifier.height(14.dp))
+                AriseSpringButton(label = "CLOSE", palette = palette, onClick = onDismiss)
             }
-            Spacer(modifier = Modifier.height(14.dp))
-            AriseSpringButton(label = "CLOSE", palette = palette, onClick = onDismiss)
         }
     }
 }
@@ -1864,7 +1913,9 @@ private fun GrowthTabContent(
     onOpenRankWindow: () -> Unit,
     onOpenResetDialog: () -> Unit
 ) {
-    val stats = remember(state.playerLevel) { defaultPlayerStats(state.playerLevel) }
+    val stats = remember(state.totalFocusMinutes, state.completedQuests, state.streakDays) {
+        realPlayerStats(state.totalFocusMinutes, state.completedQuests, state.streakDays)
+    }
     val chartContext = LocalContext.current
     val chartPoints = remember(state.totalFocusMinutes) {
         FocusBlockPrefs.getLast7DaysHistory(chartContext).map { (day, mins) -> GrowthPoint(day, mins) }
@@ -1891,7 +1942,7 @@ private fun GrowthTabContent(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                         GlowingText(
-                            text = "${state.currentRank.code} • ${state.currentRank.title}",
+                            text = "${state.currentRank.symbol}  ${state.currentRank.code} • ${state.currentRank.title}",
                             color = palette.filament,
                             glowColor = palette.core,
                             fontSize = 13.sp,
