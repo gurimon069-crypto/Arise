@@ -1016,7 +1016,7 @@ private fun InstalledAppPickerDialog(
     }
 
     Dialog(onDismissRequest = onDismiss) {
-        SystemGlassPanel(palette = palette, animationSpeed = animSpeed, enableSpringTilt = false) {
+        SystemGlassPanel(palette = palette, enableSpringTilt = false) {
             SystemHeaderRow(title = "INSTALLED APPS", palette = palette)
 
             OutlinedTextField(
