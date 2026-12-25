@@ -55,8 +55,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -87,6 +89,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.arise.focus.BuildConfig
 import com.arise.focus.data.AchievementTitle
 import com.arise.focus.data.AriseTab
@@ -118,11 +123,6 @@ private fun setDndQuietMode(context: Context, enable: Boolean) {
                 if (enable) NotificationManager.INTERRUPTION_FILTER_ALARMS
                 else NotificationManager.INTERRUPTION_FILTER_ALL
             )
-        } else if (enable) {
-            val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
         }
     } catch (_: Exception) {
         // Ignore on restricted ROMs
@@ -138,10 +138,38 @@ private fun toggleScreenPin(context: Context, enable: Boolean) {
     }
 }
 
+private fun openSystemSettings(context: Context, action: String) {
+    try {
+        context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Exception) {
+        try {
+            context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {}
+    }
+}
+
 @Composable
 fun AriseFocusScreen(initialPenaltyApp: String? = null) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+
+    var playerName by remember { mutableStateOf(FocusBlockPrefs.getPlayerName(context)) }
+    var showSystemSetup by remember { mutableStateOf(!FocusBlockPrefs.isOnboardingDone(context)) }
+    var accessibilityOk by remember { mutableStateOf(FocusBlockPrefs.isAccessibilityEnabled(context)) }
+    var dndOk by remember { mutableStateOf(FocusBlockPrefs.isDndGranted(context)) }
+
+    // Automatically re-check permissions when returning from Android Settings
+    DisposableEffect(context) {
+        val owner = context as? LifecycleOwner
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                accessibilityOk = FocusBlockPrefs.isAccessibilityEnabled(context)
+                dndOk = FocusBlockPrefs.isDndGranted(context)
+            }
+        }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose { owner?.lifecycle?.removeObserver(observer) }
+    }
 
     var state by remember {
         val mins = FocusBlockPrefs.getTotalMinutes(context)
@@ -201,7 +229,6 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
         )
     }
 
-    // Active Focus Clock (supports both Timer countdown and Stopwatch count-up)
     LaunchedEffect(state.mode, state.clockMode, state.remainingSeconds, state.elapsedStopwatchSeconds) {
         if (state.mode != SystemMode.ARISE_ACTIVE) return@LaunchedEffect
 
@@ -224,6 +251,33 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
             delay(1000L)
             state = state.copy(elapsedStopwatchSeconds = state.elapsedStopwatchSeconds + 1)
         }
+    }
+
+    // THEMED PLAYER INTRODUCTION + PERMISSION PROMPTS
+    if (showSystemSetup) {
+        SystemOnboardingDialog(
+            initialName = playerName,
+            accessibilityEnabled = accessibilityOk,
+            dndEnabled = dndOk,
+            palette = palette,
+            onSaveName = { newName ->
+                playerName = newName.trim().ifEmpty { "Player" }
+                FocusBlockPrefs.setPlayerName(context, playerName)
+            },
+            onOpenAccessibility = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                openSystemSettings(context, Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            },
+            onOpenDnd = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                openSystemSettings(context, Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+            },
+            onComplete = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                FocusBlockPrefs.setOnboardingDone(context, true)
+                showSystemSetup = false
+            }
+        )
     }
 
     if (state.showRankWindow) {
@@ -313,7 +367,7 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
         ) {
             Column {
                 GlowingText(
-                    text = "STATUS // ${state.rankLabel}",
+                    text = "${playerName.uppercase(Locale.US)} // ${state.rankLabel}",
                     color = palette.highlight,
                     glowColor = palette.core,
                     fontSize = 11.sp,
@@ -391,15 +445,19 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             when (state.mode) {
                                 SystemMode.STANDBY -> {
-                                    FocusBlockPrefs.setActive(
-                                        context,
-                                        true,
-                                        state.sealedPackages,
-                                        state.strictLockEnabled
-                                    )
-                                    setDndQuietMode(context, true)
-                                    if (state.strictLockEnabled) toggleScreenPin(context, true)
-                                    state = state.copy(mode = SystemMode.ARISE_ACTIVE)
+                                    if (!accessibilityOk || !dndOk) {
+                                        showSystemSetup = true
+                                    } else {
+                                        FocusBlockPrefs.setActive(
+                                            context,
+                                            true,
+                                            state.sealedPackages,
+                                            state.strictLockEnabled
+                                        )
+                                        setDndQuietMode(context, true)
+                                        if (state.strictLockEnabled) toggleScreenPin(context, true)
+                                        state = state.copy(mode = SystemMode.ARISE_ACTIVE)
+                                    }
                                 }
                                 SystemMode.ARISE_ACTIVE -> {
                                     FocusBlockPrefs.setActive(
@@ -458,7 +516,15 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                         }
                     )
 
-                    AriseTab.CREDITS -> CreditsTabContent(palette = palette)
+                    AriseTab.CREDITS -> CreditsTabContent(
+                        palette = palette,
+                        onOpenSetup = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            accessibilityOk = FocusBlockPrefs.isAccessibilityEnabled(context)
+                            dndOk = FocusBlockPrefs.isDndGranted(context)
+                            showSystemSetup = true
+                        }
+                    )
                 }
             }
         }
@@ -473,6 +539,255 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun SystemOnboardingDialog(
+    initialName: String,
+    accessibilityEnabled: Boolean,
+    dndEnabled: Boolean,
+    palette: SystemPalette,
+    onSaveName: (String) -> Unit,
+    onOpenAccessibility: () -> Unit,
+    onOpenDnd: () -> Unit,
+    onComplete: () -> Unit
+) {
+    // 0 = Player Awakening Intro, 1 = Penalty warning on Decline, 2 = Permissions Check
+    var step by remember { mutableIntStateOf(0) }
+    var nameDraft by remember { mutableStateOf(initialName) }
+    val activePalette = if (step == 1) paletteForMode(SystemMode.PENALTY) else palette
+
+    Dialog(onDismissRequest = {}) {
+        SystemGlassPanel(palette = activePalette, enableSpringTilt = false) {
+            AnimatedContent(
+                targetState = step,
+                transitionSpec = {
+                    (fadeIn(spring(stiffness = Spring.StiffnessMedium)) + scaleIn(initialScale = 0.94f))
+                        .togetherWith(fadeOut() + scaleOut(targetScale = 0.96f))
+                },
+                label = "onboardingStep"
+            ) { currentStep ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    when (currentStep) {
+                        0 -> {
+                            SystemHeaderRow(title = "NOTIFICATION", palette = activePalette)
+                            Text(
+                                text = buildAnnotatedString {
+                                    append("You have acquired the qualifications to be a ")
+                                    withStyle(
+                                        SpanStyle(
+                                            color = activePalette.filament,
+                                            fontWeight = FontWeight.Bold,
+                                            fontStyle = FontStyle.Italic
+                                        )
+                                    ) {
+                                        append("Player")
+                                    }
+                                    append(". Will you accept?")
+                                },
+                                color = SystemColors.TextSecondary,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            OutlinedTextField(
+                                value = nameDraft,
+                                onValueChange = { nameDraft = it },
+                                label = { Text("Enter Player Name", fontSize = 12.sp) },
+                                singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = activePalette.highlight,
+                                    unfocusedBorderColor = activePalette.core.copy(alpha = 0.45f),
+                                    focusedTextColor = SystemColors.TextPrimary,
+                                    unfocusedTextColor = SystemColors.TextPrimary,
+                                    focusedLabelColor = activePalette.highlight,
+                                    unfocusedLabelColor = SystemColors.TextSecondary,
+                                    cursorColor = activePalette.highlight
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .border(0.9.dp, activePalette.core.copy(alpha = 0.5f))
+                                        .clickable { step = 1 }
+                                        .padding(vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "DECLINE",
+                                        color = SystemColors.TextSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.6.sp
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .border(1.1.dp, activePalette.highlight)
+                                        .background(activePalette.core.copy(alpha = 0.25f))
+                                        .clickable {
+                                            onSaveName(nameDraft)
+                                            step = 2
+                                        }
+                                        .padding(vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    GlowingText(
+                                        text = "ACCEPT",
+                                        color = activePalette.filament,
+                                        glowColor = activePalette.core,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 2.sp,
+                                        blurRadius = 12f
+                                    )
+                                }
+                            }
+                        }
+
+                        1 -> {
+                            SystemHeaderRow(title = "WARNING", palette = activePalette)
+                            Text(
+                                text = buildAnnotatedString {
+                                    append("Failure to comply with the System may result in a ")
+                                    withStyle(
+                                        SpanStyle(
+                                            color = SystemColors.PenaltyRed,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    ) {
+                                        append("penalty")
+                                    }
+                                    append(". Return and accept your awakening.")
+                                },
+                                color = SystemColors.TextSecondary,
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            AriseSpringButton(
+                                label = "I ACCEPT",
+                                palette = activePalette,
+                                onClick = {
+                                    onSaveName(nameDraft)
+                                    step = 2
+                                }
+                            )
+                        }
+
+                        2 -> {
+                            SystemHeaderRow(title = "SYSTEM CHECK", palette = activePalette)
+                            Text(
+                                text = "Grant permissions below so the System can seal apps and block pop-ups during quests.",
+                                color = SystemColors.TextSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            PermissionCheckRow(
+                                title = "Accessibility Shield",
+                                subtitle = "Seals apps & blocks switching",
+                                granted = accessibilityEnabled,
+                                palette = activePalette,
+                                onClick = onOpenAccessibility
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            PermissionCheckRow(
+                                title = "Do Not Disturb Field",
+                                subtitle = "Silences pop-up notifications",
+                                granted = dndEnabled,
+                                palette = activePalette,
+                                onClick = onOpenDnd
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            PermissionCheckRow(
+                                title = "Strict Pin Lock",
+                                subtitle = "Activated automatically on ARISE",
+                                granted = true,
+                                palette = activePalette,
+                                onClick = {}
+                            )
+
+                            Spacer(modifier = Modifier.height(16.dp))
+                            AriseSpringButton(
+                                label = if (accessibilityEnabled && dndEnabled) "ENTER SYSTEM" else "CONTINUE",
+                                palette = activePalette,
+                                onClick = onComplete
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionCheckRow(
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    palette: SystemPalette,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                0.9.dp,
+                if (granted) palette.highlight.copy(alpha = 0.85f) else palette.core.copy(alpha = 0.4f)
+            )
+            .background(if (granted) palette.core.copy(alpha = 0.18f) else Color.Transparent)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            GlowingText(
+                text = title,
+                color = palette.filament,
+                glowColor = if (granted) palette.core else Color.Transparent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                blurRadius = 8f
+            )
+            Text(text = subtitle, color = SystemColors.TextSecondary, fontSize = 10.sp)
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .border(0.8.dp, if (granted) palette.highlight else SystemColors.PenaltyRed.copy(alpha = 0.7f))
+                .background(if (granted) palette.core.copy(alpha = 0.2f) else SystemColors.PenaltyRed.copy(alpha = 0.16f))
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .background(if (granted) palette.highlight else SystemColors.PenaltyRed, CircleShape)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = if (granted) "ACTIVE" else "ENABLE",
+                color = if (granted) palette.filament else Color(0xFFFFD6DC),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+        }
     }
 }
 
@@ -535,7 +850,6 @@ private fun GlowingClockRing(
             val arcSize = Size(size.width - pad * 2, size.height - pad * 2)
             val topLeft = Offset(pad, pad)
 
-            // Faint background track ring
             drawArc(
                 color = palette.core.copy(alpha = 0.16f),
                 startAngle = 0f,
@@ -552,7 +866,6 @@ private fun GlowingClockRing(
                 -90f
             }
 
-            // Optical neon glow under the ring
             drawIntoCanvas { canvas ->
                 glowPaint.color = palette.core.toArgb()
                 canvas.nativeCanvas.drawArc(
@@ -567,7 +880,6 @@ private fun GlowingClockRing(
                 )
             }
 
-            // Sharp glowing plasma arc
             drawArc(
                 brush = Brush.sweepGradient(
                     colors = listOf(palette.deep, palette.core, palette.highlight, palette.filament)
@@ -874,7 +1186,6 @@ private fun QuestTabContent(
                                 textAlign = TextAlign.Center
                             )
                         } else {
-                            // TIMER | STOPWATCH Segmented Toggle
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -946,7 +1257,6 @@ private fun QuestTabContent(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            // Strict Lock (disable switching apps + DND) toggle
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -990,7 +1300,6 @@ private fun QuestTabContent(
             }
         }
 
-        // Only shows ACTUALLY INSTALLED apps that are currently SEALED
         item(key = "apps_header") {
             Row(
                 modifier = Modifier
@@ -1242,7 +1551,6 @@ private fun GrowthTabContent(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Reset Progress Button
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1529,7 +1837,10 @@ private fun StatProgressRow(stat: PlayerStat, palette: SystemPalette) {
 }
 
 @Composable
-private fun CreditsTabContent(palette: SystemPalette) {
+private fun CreditsTabContent(
+    palette: SystemPalette,
+    onOpenSetup: () -> Unit
+) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
@@ -1545,6 +1856,13 @@ private fun CreditsTabContent(palette: SystemPalette) {
                 CreditRow("PHYSICS", "Interactive Spring Engine")
                 CreditRow("OPTICS", "Gaussian Neon + Caustics")
                 CreditRow("PIPELINE", "Termux ARM64 → GitHub CI")
+
+                Spacer(modifier = Modifier.height(14.dp))
+                AriseSpringButton(
+                    label = "SYSTEM SETUP",
+                    palette = palette,
+                    onClick = onOpenSetup
+                )
 
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
