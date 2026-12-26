@@ -126,6 +126,12 @@ import com.arise.focus.data.realPlayerStats
 import com.arise.focus.data.rankTiers
 import com.arise.focus.service.FocusBlockPrefs
 import com.arise.focus.ui.components.GlowingText
+import com.arise.focus.ui.components.InteractiveStatTile
+import com.arise.focus.ui.components.QuestsDetailDialog
+import com.arise.focus.ui.components.SealedDetailDialog
+import com.arise.focus.ui.components.StatDetailType
+import com.arise.focus.ui.components.StreakDetailDialog
+import com.arise.focus.ui.components.SystemActionButton
 import com.arise.focus.ui.components.SystemGlassPanel
 import com.arise.focus.ui.components.SystemHeaderRow
 import com.arise.focus.ui.theme.SystemColors
@@ -2046,13 +2052,57 @@ private fun GrowthTabContent(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
+                val tileContext = LocalContext.current
+                var activeStatDetail by remember { mutableStateOf<StatDetailType?>(null) }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    MetricBox("STREAK", "${state.streakDays}D", palette)
-                    MetricBox("QUESTS", "${state.completedQuests}", palette)
-                    MetricBox("SEALED", "${state.totalFocusMinutes}m", palette)
+                    InteractiveStatTile(
+                        value = "${state.streakDays}D",
+                        label = "STREAK",
+                        palette = palette,
+                        modifier = Modifier.weight(1f),
+                        onClick = { activeStatDetail = StatDetailType.STREAK }
+                    )
+                    InteractiveStatTile(
+                        value = "${state.completedQuests}",
+                        label = "QUESTS",
+                        palette = palette,
+                        modifier = Modifier.weight(1f),
+                        onClick = { activeStatDetail = StatDetailType.QUESTS }
+                    )
+                    InteractiveStatTile(
+                        value = "${state.totalFocusMinutes}m",
+                        label = "SEALED",
+                        palette = palette,
+                        modifier = Modifier.weight(1f),
+                        onClick = { activeStatDetail = StatDetailType.SEALED }
+                    )
+                }
+
+                when (activeStatDetail) {
+                    StatDetailType.STREAK -> StreakDetailDialog(
+                        streakDays = state.streakDays,
+                        palette = palette,
+                        onDismiss = { activeStatDetail = null }
+                    )
+                    StatDetailType.QUESTS -> QuestsDetailDialog(
+                        completedQuests = state.completedQuests,
+                        totalFocusMinutes = state.totalFocusMinutes,
+                        violationCount = SessionSafetyManager.getPenaltyCount(tileContext),
+                        palette = palette,
+                        onDismiss = { activeStatDetail = null }
+                    )
+                    StatDetailType.SEALED -> SealedDetailDialog(
+                        totalFocusMinutes = state.totalFocusMinutes,
+                        playerLevel = state.playerLevel,
+                        sealedAppsCount = state.sealedPackages.size,
+                        palette = palette,
+                        onDismiss = { activeStatDetail = null }
+                    )
+                    null -> Unit
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -2064,25 +2114,14 @@ private fun GrowthTabContent(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, SystemColors.PenaltyRed.copy(alpha = 0.85f))
-                        .background(SystemColors.PenaltyRed.copy(alpha = 0.14f))
-                        .clickable { onOpenResetDialog() }
-                        .padding(vertical = 11.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    GlowingText(
-                        text = "RESET PROGRESS",
-                        color = Color(0xFFFFD6DC),
-                        glowColor = SystemColors.PenaltyRed,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 2.sp,
-                        blurRadius = 12f
-                    )
-                }
+                SystemActionButton(
+                    label = "RESET PROGRESS",
+                    palette = palette,
+                    onClick = onOpenResetDialog,
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 44.dp,
+                    accentOverride = SystemColors.PenaltyRed
+                )
             }
         }
 
@@ -2263,10 +2302,16 @@ private fun InteractiveGrowthChartCard(
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        val yUnit = when (selectedField) {
+            "FOCUS" -> "m"
+            "QUESTS" -> "Q"
+            else -> "D"
+        }
         GlowingGrowthChart(
             points = points,
             palette = palette,
-            drawProgress = drawProgress.value
+            drawProgress = drawProgress.value,
+            unitSuffix = yUnit
         )
     }
 }
@@ -2275,10 +2320,24 @@ private fun InteractiveGrowthChartCard(
 private fun GlowingGrowthChart(
     points: List<GrowthPoint>,
     palette: SystemPalette,
-    drawProgress: Float = 1f
+    drawProgress: Float = 1f,
+    unitSuffix: String = "m"
 ) {
     val rawMax = points.maxOfOrNull { it.minutes } ?: 0f
-    val maxVal = if (rawMax <= 0f) 60f else rawMax
+    val defaultMax = if (unitSuffix == "m") 60f else 1f
+    val maxVal = if (rawMax <= 0f) defaultMax else rawMax
+    val yTicks = remember(maxVal, unitSuffix) {
+        val topInt = maxVal.toInt().coerceAtLeast(1)
+        val rawTicks = listOf(
+            topInt,
+            ((topInt * 2) / 3),
+            (topInt / 3),
+            0
+        )
+        rawTicks.mapIndexed { idx, v ->
+            if (idx in 1..2 && (v == rawTicks[idx - 1] || v == rawTicks.last())) "" else "${v}$unitSuffix"
+        }
+    }
     val glowPaint = remember {
         AndroidPaint().apply {
             isAntiAlias = true
@@ -2289,12 +2348,34 @@ private fun GlowingGrowthChart(
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(150.dp)
-                .padding(horizontal = 4.dp, vertical = 8.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Column(
+                modifier = Modifier
+                    .width(36.dp)
+                    .height(150.dp)
+                    .padding(top = 2.dp, bottom = 6.dp, end = 6.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                yTicks.forEach { tick ->
+                    Text(
+                        text = tick,
+                        color = SystemColors.TextSecondary.copy(alpha = 0.85f),
+                        fontSize = 8.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1
+                    )
+                }
+            }
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(150.dp)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
             val w = size.width
             val h = size.height
             val stepX = if (points.size > 1) w / (points.size - 1) else w
@@ -2364,9 +2445,10 @@ private fun GlowingGrowthChart(
                 }
             }
         }
+        }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(start = 42.dp, end = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             points.forEach { p ->
@@ -2673,51 +2755,10 @@ private fun AriseSpringButton(
     palette: SystemPalette,
     onClick: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "ariseBtnScale"
+    SystemActionButton(
+        label = label,
+        palette = palette,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth()
     )
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .border(1.2.dp, palette.highlight.copy(alpha = 0.92f))
-            .background(
-                Brush.horizontalGradient(
-                    colors = listOf(
-                        palette.deep.copy(alpha = if (isPressed) 0.55f else 0.34f),
-                        palette.core.copy(alpha = if (isPressed) 0.52f else 0.28f),
-                        palette.deep.copy(alpha = if (isPressed) 0.55f else 0.34f)
-                    )
-                )
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(vertical = 14.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        GlowingText(
-            text = label,
-            color = palette.filament,
-            glowColor = palette.core,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 3.sp,
-            blurRadius = 16f
-        )
-    }
 }

@@ -122,7 +122,8 @@ object FocusBlockPrefs {
                     for (off in endOffset..startOffset) {
                         sum += readDate(today.minusDays(off.toLong()))
                     }
-                    "B${6 - bucket}" to sum
+                    val endDate = today.minusDays(endOffset.toLong())
+                    "${endDate.dayOfMonth}/${endDate.monthValue}" to sum
                 }
             }
             "1Y" -> {
