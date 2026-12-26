@@ -75,6 +75,12 @@ import com.arise.focus.service.SessionSafetyManager
 import com.arise.focus.service.DungeonOutcome
 import com.arise.focus.service.DungeonQuest
 import com.arise.focus.service.DungeonQuestManager
+import com.arise.focus.service.CustomDungeonManager
+import com.arise.focus.service.JobChangeManager
+import com.arise.focus.service.TrainingDungeon
+import com.arise.focus.ui.components.CustomTrainingDungeonsDialog
+import com.arise.focus.ui.components.JobChangeQuestsDialog
+import com.arise.focus.ui.components.LightAodOverlay
 import com.arise.focus.ui.components.DungeonOutcomeDialog
 import com.arise.focus.ui.components.DungeonQuestBanner
 import com.arise.focus.ui.components.DungeonQuestDialog
@@ -249,6 +255,12 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
     var activeDungeon by remember { mutableStateOf<DungeonQuest?>(null) }
     var showDungeonDialog by remember { mutableStateOf(false) }
     var dungeonOutcome by remember { mutableStateOf<DungeonOutcome?>(null) }
+    var showAodOverlay by remember { mutableStateOf(false) }
+    var showTrainingDialog by remember { mutableStateOf(false) }
+    var showJobChangeDialog by remember { mutableStateOf(false) }
+    var customDungeons by remember { mutableStateOf(CustomDungeonManager.getAll(context)) }
+    var activeTrainingId by remember { mutableStateOf<String?>(null) }
+    var completedJobQuests by remember { mutableStateOf(JobChangeManager.getCompletedCount(context)) }
 
     LaunchedEffect(Unit) {
         val (quest, outcome) = DungeonQuestManager.checkAndTick(context, state.totalFocusMinutes)
@@ -358,6 +370,15 @@ FocusBlockPrefs.setActive(context, false, state.sealedPackages, state.strictLock
         FocusBlockPrefs.addTodayMinutes(context, minutesEarned)
         val (dqNext, dqOutcome) = DungeonQuestManager.addProgress(context, minutesEarned)
         activeDungeon = dqNext
+        activeTrainingId?.let { tdId ->
+            customDungeons = CustomDungeonManager.markCompleted(context, tdId)
+            activeTrainingId = null
+        }
+        if (JobChangeManager.isTrialActive(context) &&
+            minutesEarned >= JobChangeManager.getActiveTrialMinutes(context)
+        ) {
+            completedJobQuests = JobChangeManager.incrementCompleted(context)
+        }
         if (dqOutcome != null) {
             dungeonOutcome = dqOutcome
         }
@@ -530,6 +551,65 @@ FocusBlockPrefs.setActive(context, false, state.sealedPackages, state.strictLock
                     xpProgress = ((updatedTotal % 60) / 60f).coerceIn(0f, 1f)
                 )
             }
+        )
+    }
+
+    if (showTrainingDialog) {
+        CustomTrainingDungeonsDialog(
+            dungeons = customDungeons,
+            palette = palette,
+            onAdd = { name, sym, rank, mins ->
+                customDungeons = CustomDungeonManager.addDungeon(context, name, sym, rank, mins)
+            },
+            onDelete = { id ->
+                customDungeons = CustomDungeonManager.deleteDungeon(context, id)
+            },
+            onStart = { d ->
+                showTrainingDialog = false
+                activeTrainingId = d.id
+                state = state.copy(
+                    currentTab = AriseTab.QUEST,
+                    clockMode = ClockMode.TIMER,
+                    selectedMinutes = d.durationMinutes,
+                    remainingSeconds = d.durationMinutes * 60
+                )
+            },
+            onDismiss = { showTrainingDialog = false }
+        )
+    }
+
+    if (showJobChangeDialog) {
+        val (uSym, uRank) = JobChangeManager.getUnlockedRankLabel(context, state.totalFocusMinutes)
+        val nextGate = JobChangeManager.getNextGate(context, state.totalFocusMinutes)
+        JobChangeQuestsDialog(
+            totalFocusMinutes = state.totalFocusMinutes,
+            completedJobQuests = completedJobQuests,
+            nextGate = nextGate,
+            unlockedSymbol = uSym,
+            unlockedRank = uRank,
+            allRequirements = JobChangeManager.requirements,
+            palette = palette,
+            onStartTrial = { trialMins ->
+                showJobChangeDialog = false
+                JobChangeManager.startTrial(context, trialMins)
+                state = state.copy(
+                    currentTab = AriseTab.QUEST,
+                    clockMode = ClockMode.TIMER,
+                    selectedMinutes = trialMins,
+                    remainingSeconds = trialMins * 60
+                )
+            },
+            onDismiss = { showJobChangeDialog = false }
+        )
+    }
+
+    if (showAodOverlay && state.mode == SystemMode.ARISE_ACTIVE) {
+        val dispSec = if (state.clockMode == ClockMode.TIMER) state.remainingSeconds else state.elapsedStopwatchSeconds
+        val timerStr = "%02d:%02d".format(dispSec / 60, dispSec % 60)
+        LightAodOverlay(
+            timerText = timerStr,
+            modeLabel = if (state.clockMode == ClockMode.TIMER) "FOCUS LOCK" else "STOPWATCH",
+            onWake = { showAodOverlay = false }
         )
     }
 
@@ -747,6 +827,11 @@ FocusBlockPrefs.setActive(
                             activeDungeon = DungeonQuestManager.spawnRandomQuest(context, state.totalFocusMinutes)
                             showDungeonDialog = true
                         }
+                    ,
+                        trainingCount = customDungeons.size,
+                        jobChangeCount = completedJobQuests,
+                        onOpenTraining = { showTrainingDialog = true },
+                        onOpenJobChange = { showJobChangeDialog = true }
                     )
 
                     AriseTab.GROWTH -> GrowthTabContent(
@@ -877,6 +962,25 @@ FocusBlockPrefs.setActive(
                             )
                         }
                     )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .border(1.dp, paletteForMode(SystemMode.ARISE_ACTIVE).core.copy(alpha = 0.55f))
+                            .background(Color(0x6608030F))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showAodOverlay = true
+                            }
+                            .padding(horizontal = 18.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = "LIGHT AOD MODE",
+                            color = paletteForMode(SystemMode.ARISE_ACTIVE).highlight,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.6.sp
+                        )
+                    }
                 }
             }
         }
@@ -1727,6 +1831,11 @@ private fun QuestTabContent(
     activeDungeon: DungeonQuest? = null,
     onOpenDungeon: () -> Unit = {},
     onScanDungeon: () -> Unit = {}
+,
+    trainingCount: Int = 0,
+    jobChangeCount: Int = 0,
+    onOpenTraining: () -> Unit = {},
+    onOpenJobChange: () -> Unit = {}
 ) {
     val sealedApps = state.sealedInstalledApps
 
@@ -1910,6 +2019,46 @@ private fun QuestTabContent(
                 onOpenModal = onOpenDungeon,
                 onScanGate = onScanDungeon
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, palette.core.copy(alpha = 0.55f))
+                        .background(palette.deep.copy(alpha = 0.18f))
+                        .clickable { onOpenTraining() }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "TRAINING ($trainingCount)",
+                        color = palette.highlight,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .border(1.dp, Color(0xFFFFD84D).copy(alpha = 0.65f))
+                        .background(Color(0x22FFA800))
+                        .clickable { onOpenJobChange() }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "JOB CHANGE ($jobChangeCount)",
+                        color = Color(0xFFFFD84D),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier
