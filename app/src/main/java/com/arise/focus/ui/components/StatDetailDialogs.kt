@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.arise.focus.data.RankTier
 import com.arise.focus.ui.theme.SystemPalette
 
 private val SystemScrim = Color(0xEA020712)
@@ -503,7 +502,16 @@ fun QuestsDetailDialog(
     onDismiss: () -> Unit
 ) {
     val avgMinutes = if (completedQuests > 0) totalFocusMinutes / completedQuests else 0
-    val tiers = RankTier.entries
+    data class RankStep(val symbol: String, val title: String, val requiredMinutes: Int)
+    val tiers = listOf(
+        RankStep("Ε", "E-RANK", 0),
+        RankStep("Δ", "D-RANK", 120),
+        RankStep("Γ", "C-RANK", 300),
+        RankStep("Β", "B-RANK", 720),
+        RankStep("Α", "A-RANK", 1500),
+        RankStep("Σ", "S-RANK", 3000),
+        RankStep("Ω", "MONARCH", 6000)
+    )
     val currentTier = tiers.lastOrNull { totalFocusMinutes >= it.requiredMinutes } ?: tiers.first()
     val nextTier = tiers.firstOrNull { it.requiredMinutes > totalFocusMinutes }
     val rankProgress = if (nextTier != null) {
