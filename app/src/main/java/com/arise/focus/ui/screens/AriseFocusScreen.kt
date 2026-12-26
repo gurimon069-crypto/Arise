@@ -72,6 +72,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import com.arise.focus.service.PenaltyEvent
 import com.arise.focus.service.SessionSafetyManager
+import com.arise.focus.service.DungeonOutcome
+import com.arise.focus.service.DungeonQuest
+import com.arise.focus.service.DungeonQuestManager
+import com.arise.focus.ui.components.DungeonOutcomeDialog
+import com.arise.focus.ui.components.DungeonQuestBanner
+import com.arise.focus.ui.components.DungeonQuestDialog
 import com.arise.focus.ui.components.LowBatteryExitDialog
 import com.arise.focus.ui.components.LowBatteryInlineBadge
 import com.arise.focus.ui.components.PenaltyViolationDialog
@@ -240,6 +246,28 @@ fun AriseFocusScreen(initialPenaltyApp: String? = null) {
     var batteryState by remember { mutableStateOf(SessionSafetyManager.readBatterySnapshot(context)) }
     var showLowBatteryExitDialog by remember { mutableStateOf(false) }
     var pendingPenalty by remember { mutableStateOf<PenaltyEvent?>(null) }
+    var activeDungeon by remember { mutableStateOf<DungeonQuest?>(null) }
+    var showDungeonDialog by remember { mutableStateOf(false) }
+    var dungeonOutcome by remember { mutableStateOf<DungeonOutcome?>(null) }
+
+    LaunchedEffect(Unit) {
+        val (quest, outcome) = DungeonQuestManager.checkAndTick(context, state.totalFocusMinutes)
+        activeDungeon = quest
+        if (outcome != null) {
+            dungeonOutcome = outcome
+            val updatedTotal = FocusBlockPrefs.getTotalMinutes(context)
+            state = state.copy(
+                mode = if (outcome is DungeonOutcome.Expired) SystemMode.PENALTY else state.mode,
+                totalFocusMinutes = updatedTotal,
+                playerLevel = FocusBlockPrefs.getLevel(context),
+                streakDays = FocusBlockPrefs.getStreak(context),
+                xpProgress = ((updatedTotal % 60) / 60f).coerceIn(0f, 1f)
+            )
+            if (outcome is DungeonOutcome.Expired) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         val event = SessionSafetyManager.checkAndApplyInterruptedPenalty(context)
@@ -328,6 +356,11 @@ FocusBlockPrefs.setActive(context, false, state.sealedPackages, state.strictLock
         val newStreak = if (state.streakDays == 0) 1 else state.streakDays
         FocusBlockPrefs.saveProgress(context, newLevel, newQuests, newStreak, newTotal)
         FocusBlockPrefs.addTodayMinutes(context, minutesEarned)
+        val (dqNext, dqOutcome) = DungeonQuestManager.addProgress(context, minutesEarned)
+        activeDungeon = dqNext
+        if (dqOutcome != null) {
+            dungeonOutcome = dqOutcome
+        }
         state = state.copy(
             totalFocusMinutes = newTotal,
             completedQuests = newQuests,
@@ -461,6 +494,41 @@ FocusBlockPrefs.setActive(context, false, state.sealedPackages, state.strictLock
             onAccept = {
                 pendingPenalty = null
                 state = state.copy(mode = SystemMode.STANDBY)
+            }
+        )
+    }
+
+    if (showDungeonDialog && activeDungeon != null) {
+        DungeonQuestDialog(
+            quest = activeDungeon!!,
+            palette = palette,
+            onEnterGate = { suggestedMins ->
+                showDungeonDialog = false
+                state = state.copy(
+                    currentTab = AriseTab.QUEST,
+                    clockMode = ClockMode.TIMER,
+                    selectedMinutes = suggestedMins,
+                    remainingSeconds = suggestedMins * 60
+                )
+            },
+            onDismiss = { showDungeonDialog = false }
+        )
+    }
+
+    dungeonOutcome?.let { outcome ->
+        DungeonOutcomeDialog(
+            outcome = outcome,
+            palette = palette,
+            onDismiss = {
+                dungeonOutcome = null
+                val updatedTotal = FocusBlockPrefs.getTotalMinutes(context)
+                state = state.copy(
+                    mode = SystemMode.STANDBY,
+                    totalFocusMinutes = updatedTotal,
+                    playerLevel = FocusBlockPrefs.getLevel(context),
+                    streakDays = FocusBlockPrefs.getStreak(context),
+                    xpProgress = ((updatedTotal % 60) / 60f).coerceIn(0f, 1f)
+                )
             }
         )
     }
@@ -670,6 +738,14 @@ FocusBlockPrefs.setActive(
                                 installedApps = FocusBlockPrefs.loadInstalledApps(context),
                                 showAddAppDialog = true
                             )
+                        }
+                    ,
+                        activeDungeon = activeDungeon,
+                        onOpenDungeon = { showDungeonDialog = true },
+                        onScanDungeon = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            activeDungeon = DungeonQuestManager.spawnRandomQuest(context, state.totalFocusMinutes)
+                            showDungeonDialog = true
                         }
                     )
 
@@ -1647,6 +1723,10 @@ private fun QuestTabContent(
     onActionClick: () -> Unit,
     onUnsealApp: (InstalledAppInfo) -> Unit,
     onOpenAddDialog: () -> Unit
+,
+    activeDungeon: DungeonQuest? = null,
+    onOpenDungeon: () -> Unit = {},
+    onScanDungeon: () -> Unit = {}
 ) {
     val sealedApps = state.sealedInstalledApps
 
@@ -1824,6 +1904,13 @@ private fun QuestTabContent(
         }
 
         item(key = "apps_header") {
+            DungeonQuestBanner(
+                quest = activeDungeon,
+                palette = palette,
+                onOpenModal = onOpenDungeon,
+                onScanGate = onScanDungeon
+            )
+            Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2361,11 +2448,14 @@ private fun GlowingGrowthChart(
                 horizontalAlignment = Alignment.End
             ) {
                 yTicks.forEach { tick ->
-                    Text(
+                    GlowingText(
                         text = tick,
-                        color = SystemColors.TextSecondary.copy(alpha = 0.85f),
-                        fontSize = 8.sp,
+                        color = Color(0xFFFFE566),
+                        glowColor = Color(0xFFFFAE00),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
+                        blurRadius = 10f,
                         maxLines = 1
                     )
                 }
@@ -2452,11 +2542,15 @@ private fun GlowingGrowthChart(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             points.forEach { p ->
-                Text(
+                GlowingText(
                     text = p.dayLabel,
-                    color = SystemColors.TextSecondary,
+                    color = Color(0xFFFFE566),
+                    glowColor = Color(0xFFFFAE00),
                     fontSize = 9.sp,
-                    letterSpacing = 1.sp
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    blurRadius = 10f,
+                    maxLines = 1
                 )
             }
         }
